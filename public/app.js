@@ -66,9 +66,52 @@ function renderDetail() {
   loadListings();
 }
 
+const TRIGGERS = { scheduled: 'Agendada', manual: 'Manual', created: 'Criação', edited: 'Edição', startup: 'Início do servidor' };
+const STATUS = { running: '⏳ Rodando', success: '✅ Sucesso', partial: '⚠️ Parcial', error: '❌ Erro' };
+
+function fmtFilters(f) {
+  if (!f) return '—';
+  return [
+    `${f.city}/${f.state}`,
+    priceRange(f),
+    TYPES[f.property_type],
+    f.min_bedrooms ? `${f.min_bedrooms}+ quartos` : null,
+  ].filter(Boolean).join(' · ');
+}
+
+async function loadRuns() {
+  const runs = await api(`/searches/${state.selected}/runs?limit=200`);
+  $('#runs').innerHTML = runs.length
+    ? `<table class="runs">
+        <thead><tr>
+          <th>Início</th><th>Duração</th><th>Origem</th><th>Status</th>
+          <th class="num">Encontrados</th><th class="num">Novos</th><th class="num">Saíram</th><th>Filtros</th>
+        </tr></thead>
+        <tbody>${runs
+          .map(
+            (r) => `<tr class="st-${r.status}">
+          <td>${fmtDate(r.started_at)}</td>
+          <td>${r.duration_ms != null ? (r.duration_ms / 1000).toFixed(1) + ' s' : '—'}</td>
+          <td>${TRIGGERS[r.trigger] || esc(r.trigger)}</td>
+          <td title="${esc(r.error)}">${STATUS[r.status] || esc(r.status)}${r.error ? `<div class="run-err">${esc(r.error)}</div>` : ''}</td>
+          <td class="num">${r.found}</td>
+          <td class="num">${r.new_count ? `<b class="pos">+${r.new_count}</b>` : 0}</td>
+          <td class="num">${r.removed_count ? `<span class="neg">−${r.removed_count}</span>` : 0}</td>
+          <td class="filters">${esc(fmtFilters(r.filters))}</td>
+        </tr>`
+          )
+          .join('')}</tbody></table>`
+    : '<p class="muted">Nenhuma execução ainda.</p>';
+}
+
 async function loadListings() {
   const s = current();
   if (!s) return;
+  const history = state.filter === 'history';
+  $('#listings').hidden = history;
+  $('#runs').hidden = !history;
+  $('#sort').hidden = history;
+  if (history) return loadRuns();
   const rows = await api(`/searches/${s.id}/listings?filter=${state.filter}&sort=${state.sort}`);
   $('#listings').innerHTML = rows.length
     ? rows.map(card).join('')

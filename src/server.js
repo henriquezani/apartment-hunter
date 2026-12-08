@@ -69,7 +69,7 @@ app.post('/api/searches', (req, res) => {
     const { lastInsertRowid } = db
       .prepare(`INSERT INTO searches (${cols.join(',')}) VALUES (${cols.map((c) => ':' + c).join(',')})`)
       .run(s);
-    runSearch(Number(lastInsertRowid)).catch(console.error); // primeira busca imediata
+    runSearch(Number(lastInsertRowid), 'created').catch(console.error); // primeira busca imediata
     res.status(201).json(db.prepare('SELECT * FROM searches WHERE id = ?').get(lastInsertRowid));
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -87,7 +87,7 @@ app.put('/api/searches/:id', (req, res) => {
     });
     // Filtros mudaram: busca de novo para trazer o que agora entra na faixa.
     if (cols.some((c) => c !== 'name' && c !== 'enabled')) {
-      runSearch(Number(req.params.id)).catch(console.error);
+      runSearch(Number(req.params.id), 'edited').catch(console.error);
     }
     res.json(db.prepare('SELECT * FROM searches WHERE id = ?').get(req.params.id));
   } catch (e) {
@@ -102,10 +102,20 @@ app.delete('/api/searches/:id', (req, res) => {
 
 app.post('/api/searches/:id/run', async (req, res) => {
   try {
-    res.json(await runSearch(Number(req.params.id)));
+    res.json(await runSearch(Number(req.params.id), 'manual'));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
+});
+
+// Histórico de execuções da configuração (mais recentes primeiro).
+app.get('/api/searches/:id/runs', (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 50, 500);
+  const rows = db
+    .prepare('SELECT * FROM runs WHERE search_id = ? ORDER BY id DESC LIMIT ?')
+    .all(Number(req.params.id), limit)
+    .map((r) => ({ ...r, filters: r.filters ? JSON.parse(r.filters) : null }));
+  res.json(rows);
 });
 
 app.post('/api/searches/:id/mark-all-seen', (req, res) => {
@@ -161,6 +171,6 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 app.listen(PORT, () => {
   console.log(`apartment-hunter rodando em http://localhost:${PORT} (busca a cada ${INTERVAL_MINUTES} min)`);
-  runAll();
-  setInterval(runAll, INTERVAL_MINUTES * 60 * 1000);
+  runAll('startup');
+  setInterval(() => runAll('scheduled'), INTERVAL_MINUTES * 60 * 1000);
 });

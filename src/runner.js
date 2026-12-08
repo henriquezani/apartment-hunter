@@ -2,7 +2,7 @@ import { db } from './db.js';
 import { providers } from './providers/index.js';
 
 const running = new Set();
-const pending = new Set(); // pedidos que chegaram durante uma execução
+const pending = new Map(); // searchId -> trigger de pedidos que chegaram durante uma execução
 
 const upsert = db.prepare(`
   INSERT INTO listings (search_id, source, external_id, title, url, image, price, condo_fee, iptu,
@@ -17,18 +17,30 @@ const upsert = db.prepare(`
     last_seen = datetime('now'), active = 1
 `);
 
-export async function runSearch(searchId) {
+const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms'];
+
+export async function runSearch(searchId, trigger = 'manual') {
   if (running.has(searchId)) {
     // A config pode ter mudado no meio: roda de novo assim que terminar.
-    pending.add(searchId);
+    pending.set(searchId, trigger);
     return { queued: true };
   }
   const cfg = db.prepare('SELECT * FROM searches WHERE id = ?').get(searchId);
   if (!cfg) throw new Error('Configuração não encontrada');
 
   running.add(searchId);
-  const startedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const t0 = Date.now();
+  const startedAt = new Date(t0).toISOString().replace('T', ' ').slice(0, 19);
+  const filters = Object.fromEntries(FILTER_FIELDS.map((f) => [f, cfg[f]]));
+  const runId = Number(
+    db
+      .prepare('INSERT INTO runs (search_id, trigger, started_at, filters) VALUES (?, ?, ?, ?)')
+      .run(searchId, trigger, startedAt, JSON.stringify(filters)).lastInsertRowid
+  );
+
   let found = 0;
+  let removed = 0;
+  let okProviders = 0;
   const errors = [];
   try {
     for (const [name, provider] of Object.entries(providers)) {
@@ -40,32 +52,64 @@ export async function runSearch(searchId) {
         }
         db.exec('COMMIT');
         found += items.length;
+        okProviders++;
         // Anúncios desta fonte que não apareceram nesta rodada saíram do ar.
-        db.prepare(
-          `UPDATE listings SET active = 0 WHERE search_id = ? AND source = ? AND last_seen < ?`
-        ).run(searchId, name, startedAt);
+        removed += Number(
+          db
+            .prepare(
+              `UPDATE listings SET active = 0
+               WHERE search_id = ? AND source = ? AND active = 1 AND last_seen < ?`
+            )
+            .run(searchId, name, startedAt).changes
+        );
       } catch (err) {
         try { db.exec('ROLLBACK'); } catch {}
         errors.push(`${name}: ${err.message}`);
         console.error(`[search ${searchId}] ${name} falhou:`, err.message);
       }
     }
+
+    const newCount = db
+      .prepare('SELECT COUNT(*) AS n FROM listings WHERE search_id = ? AND first_seen >= ?')
+      .get(searchId, startedAt).n;
+    const status = !errors.length ? 'success' : okProviders ? 'partial' : 'error';
+    const error = errors.length ? errors.join(' | ') : null;
+
+    db.prepare(
+      `UPDATE runs SET status = ?, finished_at = datetime('now'), duration_ms = ?,
+         found = ?, new_count = ?, removed_count = ?, error = ?
+       WHERE id = ?`
+    ).run(status, Date.now() - t0, found, newCount, removed, error, runId);
     db.prepare(`UPDATE searches SET last_run_at = datetime('now'), last_error = ? WHERE id = ?`).run(
-      errors.length ? errors.join(' | ') : null,
+      error,
       searchId
     );
-    console.log(`[search ${searchId}] "${cfg.name}": ${found} anúncios`);
-    return { found, errors };
+    console.log(
+      `[search ${searchId}] "${cfg.name}" (${trigger}): ${found} anúncios, ${newCount} novos, ${removed} saíram`
+    );
+    return { runId, status, found, new: newCount, removed, errors };
+  } catch (err) {
+    // Falha inesperada (ex.: configuração excluída no meio da execução).
+    try {
+      db.prepare(
+        `UPDATE runs SET status = 'error', finished_at = datetime('now'), duration_ms = ?, error = ? WHERE id = ?`
+      ).run(Date.now() - t0, err.message, runId);
+    } catch {}
+    throw err;
   } finally {
     running.delete(searchId);
-    if (pending.delete(searchId)) runSearch(searchId).catch(console.error);
+    if (pending.has(searchId)) {
+      const next = pending.get(searchId);
+      pending.delete(searchId);
+      runSearch(searchId, next).catch(console.error);
+    }
   }
 }
 
-export async function runAll() {
+export async function runAll(trigger = 'scheduled') {
   const ids = db.prepare('SELECT id FROM searches WHERE enabled = 1').all().map((r) => r.id);
   for (const id of ids) {
-    await runSearch(id).catch((e) => console.error(e));
+    await runSearch(id, trigger).catch((e) => console.error(e));
   }
 }
 

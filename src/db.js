@@ -54,4 +54,26 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_listings_search ON listings(search_id);
+
+  -- Histórico de execuções de cada configuração.
+  CREATE TABLE IF NOT EXISTS runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    search_id     INTEGER NOT NULL REFERENCES searches(id) ON DELETE CASCADE,
+    trigger       TEXT NOT NULL,                     -- scheduled | manual | created | edited | startup
+    status        TEXT NOT NULL DEFAULT 'running',   -- running | success | partial | error
+    started_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at   TEXT,
+    duration_ms   INTEGER,
+    filters       TEXT,                              -- JSON com os filtros usados nesta execução
+    found         INTEGER NOT NULL DEFAULT 0,        -- anúncios encontrados
+    new_count     INTEGER NOT NULL DEFAULT 0,        -- anúncios que apareceram pela primeira vez
+    removed_count INTEGER NOT NULL DEFAULT 0,        -- anúncios que saíram do ar
+    error         TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_runs_search ON runs(search_id, started_at DESC);
+
+  -- Execuções que ficaram "running" porque o processo caiu no meio.
+  UPDATE runs SET status = 'error', error = 'Interrompida (servidor reiniciado)', finished_at = datetime('now')
+  WHERE status = 'running';
 `);
