@@ -17,9 +17,10 @@ async function api(path, opts = {}) {
 }
 
 function priceRange(s) {
-  if (s.min_price && s.max_price) return `${brl(s.min_price)} – ${brl(s.max_price)}`;
-  if (s.max_price) return `até ${brl(s.max_price)}`;
-  if (s.min_price) return `a partir de ${brl(s.min_price)}`;
+  const suffix = s.use_total ? ' (total)' : '';
+  if (s.min_price && s.max_price) return `${brl(s.min_price)} – ${brl(s.max_price)}${suffix}`;
+  if (s.max_price) return `até ${brl(s.max_price)}${suffix}`;
+  if (s.min_price) return `a partir de ${brl(s.min_price)}${suffix}`;
   return 'qualquer preço';
 }
 
@@ -226,7 +227,13 @@ function openForm(s) {
   state.editing = s?.id ?? null;
   $('#dlg-title').textContent = s ? 'Editar configuração' : 'Nova configuração';
   form.reset();
-  if (s) for (const el of form.elements) if (el.name && s[el.name] != null) el.value = s[el.name];
+  if (s) {
+    for (const el of form.elements) {
+      if (!el.name || s[el.name] == null) continue;
+      if (el.type === 'checkbox') el.checked = !!s[el.name];
+      else el.value = s[el.name];
+    }
+  }
   $('#dlg').showModal();
 }
 $('#btn-new').addEventListener('click', () => openForm());
@@ -236,6 +243,7 @@ $('#dlg-cancel').addEventListener('click', () => $('#dlg').close());
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(form));
+  body.use_total = form.elements.use_total.checked; // checkbox desmarcado não entra no FormData
   try {
     if (state.editing) {
       await api(`/searches/${state.editing}`, { method: 'PUT', body });

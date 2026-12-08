@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db } from './db.js';
+import { db, effectivePriceExpr, totalExpr } from './db.js';
 import { runSearch, runAll, isRunning } from './runner.js';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -22,13 +22,13 @@ if (BASIC_AUTH_USER && BASIC_AUTH_PASS) {
 
 app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')));
 
-const FIELDS = ['name', 'city', 'state', 'min_price', 'max_price', 'business', 'property_type', 'min_bedrooms', 'enabled'];
+const FIELDS = ['name', 'city', 'state', 'min_price', 'max_price', 'business', 'property_type', 'min_bedrooms', 'enabled', 'use_total'];
 
 function parseSearch(body) {
   const s = {};
   for (const f of FIELDS) if (body[f] !== undefined) s[f] = body[f] === '' ? null : body[f];
   for (const f of ['min_price', 'max_price', 'min_bedrooms']) if (s[f] != null) s[f] = Number(s[f]);
-  if (s.enabled !== undefined) s.enabled = s.enabled ? 1 : 0;
+  for (const f of ['enabled', 'use_total']) if (s[f] !== undefined) s[f] = s[f] && s[f] !== '0' ? 1 : 0;
   if (s.business && !['RENTAL', 'SALE'].includes(s.business)) throw new Error('business inválido');
   if (s.property_type && !['APARTMENT', 'HOME', 'ANY'].includes(s.property_type)) throw new Error('property_type inválido');
   return s;
@@ -37,8 +37,8 @@ function parseSearch(body) {
 // Anúncios que respeitam os filtros ATUAIS da configuração (que pode ter sido
 // editada depois que os anúncios foram salvos).
 const matchesSearch = (l, s) => `
-  (${s}.min_price IS NULL OR ${l}.price IS NULL OR ${l}.price >= ${s}.min_price)
-  AND (${s}.max_price IS NULL OR ${l}.price IS NULL OR ${l}.price <= ${s}.max_price)
+  (${s}.min_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} >= ${s}.min_price)
+  AND (${s}.max_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} <= ${s}.max_price)
   AND (${s}.min_bedrooms IS NULL OR COALESCE(${l}.bedrooms, 0) >= ${s}.min_bedrooms)`;
 
 const searchWithStats = `
@@ -125,10 +125,11 @@ app.post('/api/searches/:id/mark-all-seen', (req, res) => {
 
 // ---- Anúncios ----
 const SORTS = {
-  newest: 'first_seen DESC',
-  price_asc: 'price ASC',
-  price_desc: 'price DESC',
-  area_desc: 'area DESC',
+  newest: 'l.first_seen DESC',
+  price_asc: 'l.price ASC',
+  price_desc: 'l.price DESC',
+  total_asc: `${totalExpr('l')} ASC`,
+  area_desc: 'l.area DESC',
 };
 
 app.get('/api/searches/:id/listings', (req, res) => {
@@ -142,7 +143,7 @@ app.get('/api/searches/:id/listings', (req, res) => {
   const rows = db
     .prepare(
       `SELECT l.* FROM listings l JOIN searches s ON s.id = l.search_id
-       WHERE ${where.join(' AND ')} ORDER BY l.${SORTS[sort] || SORTS.newest}`
+       WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort] || SORTS.newest}`
     )
     .all({ id: Number(req.params.id) });
   res.json(rows);

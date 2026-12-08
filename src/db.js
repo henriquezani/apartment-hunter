@@ -7,6 +7,13 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'apartments.db'));
 
+// Custo mensal total de um anúncio: aluguel + condomínio + IPTU (anual / 12).
+export const totalExpr = (l) =>
+  `(COALESCE(${l}.price, 0) + COALESCE(${l}.condo_fee, 0) + ROUND(COALESCE(${l}.iptu, 0) / 12.0))`;
+// Preço usado nos filtros: o total quando a configuração pede, senão só o aluguel/venda.
+export const effectivePriceExpr = (l, s) =>
+  `(CASE WHEN ${s}.use_total = 1 AND ${l}.price IS NOT NULL THEN ${totalExpr(l)} ELSE ${l}.price END)`;
+
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
@@ -77,3 +84,10 @@ db.exec(`
   UPDATE runs SET status = 'error', error = 'Interrompida (servidor reiniciado)', finished_at = datetime('now')
   WHERE status = 'running';
 `);
+
+// Migrações de colunas adicionadas depois.
+const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+if (!hasColumn('searches', 'use_total')) {
+  // 1 = a faixa de preço vale para aluguel + condomínio + IPTU mensal.
+  db.exec('ALTER TABLE searches ADD COLUMN use_total INTEGER NOT NULL DEFAULT 0');
+}

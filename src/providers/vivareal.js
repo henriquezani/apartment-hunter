@@ -1,5 +1,5 @@
 // Provider VivaReal: usa a API pública (glue-api) que o próprio site consome.
-// Cidade e faixa de preço são filtradas pela API; tipo de imóvel e quartos
+// Cidade e faixa de preço são filtradas pela API (e de novo aqui, para o modo total); tipo de imóvel e quartos
 // são filtrados aqui, porque a API ignora parte desses parâmetros.
 //
 // A API fica atrás do Cloudflare, que bloqueia o fetch do Node pela impressão
@@ -54,6 +54,9 @@ function toListing(item, business) {
   };
 }
 
+// Mesmo cálculo de totalExpr (db.js) e do card no front.
+const monthlyTotal = (r) => (r.price || 0) + (r.condo_fee || 0) + Math.round((r.iptu || 0) / 12);
+
 export async function search(cfg) {
   const results = [];
   for (let from = 0; from < MAX_RESULTS; from += PAGE_SIZE) {
@@ -67,7 +70,9 @@ export async function search(cfg) {
       size: String(PAGE_SIZE),
       from: String(from),
     });
-    if (cfg.min_price) params.set('priceMin', String(cfg.min_price));
+    // Com use_total o aluguel sozinho pode ficar abaixo do mínimo e o total não:
+    // o mínimo é aplicado só aqui. O máximo continua valendo na API (aluguel <= total).
+    if (cfg.min_price && !cfg.use_total) params.set('priceMin', String(cfg.min_price));
     if (cfg.max_price) params.set('priceMax', String(cfg.max_price));
     if (cfg.property_type !== 'ANY') params.set('unitTypes', cfg.property_type);
 
@@ -89,8 +94,10 @@ export async function search(cfg) {
   return results.filter((r) => {
     if (cfg.property_type !== 'ANY' && !r._unitTypes.includes(cfg.property_type)) return false;
     if (cfg.min_bedrooms && (r.bedrooms ?? 0) < cfg.min_bedrooms) return false;
-    if (cfg.min_price && r.price != null && r.price < cfg.min_price) return false;
-    if (cfg.max_price && r.price != null && r.price > cfg.max_price) return false;
+    if (r.price == null) return true;
+    const price = cfg.use_total ? monthlyTotal(r) : r.price;
+    if (cfg.min_price && price < cfg.min_price) return false;
+    if (cfg.max_price && price > cfg.max_price) return false;
     return true;
   });
 }

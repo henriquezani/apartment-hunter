@@ -17,7 +17,7 @@ const upsert = db.prepare(`
     last_seen = datetime('now'), active = 1
 `);
 
-const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms'];
+const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms', 'use_total'];
 
 export async function runSearch(searchId, trigger = 'manual') {
   if (running.has(searchId)) {

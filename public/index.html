@@ -49,6 +49,7 @@
           <option value="newest">Mais recentes</option>
           <option value="price_asc">Menor preço</option>
           <option value="price_desc">Maior preço</option>
+          <option value="total_asc">Menor total</option>
           <option value="area_desc">Maior área</option>
         </select>
       </div>
@@ -70,6 +71,7 @@
         <label>Preço mínimo <input name="min_price" type="number" min="0" step="50" placeholder="ex: 1500" /></label>
         <label>Preço máximo <input name="max_price" type="number" min="0" step="50" placeholder="ex: 2000" /></label>
       </div>
+      <label class="check"><input name="use_total" type="checkbox" /> Faixa de preço vale para o total (aluguel + condomínio + IPTU)</label>
       <div class="row">
         <label>Negócio
           <select name="business"><option value="RENTAL">Aluguel</option><option value="SALE">Venda</option></select>
