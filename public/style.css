@@ -11,6 +11,7 @@
   color: var(--text);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* senão .grid/.tabs etc. ignoram o atributo hidden */
 body { margin: 0; display: flex; min-height: 100vh; background: var(--bg); }
 
 aside { width: 290px; background: var(--panel); border-right: 1px solid var(--border); flex-shrink: 0; }
