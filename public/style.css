@@ -63,6 +63,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .fees { font-size: 12px; color: var(--muted); }
 .card .title { font-size: 14px; color: var(--text); text-decoration: none; font-weight: 500; }
 .card .title:hover { text-decoration: underline; }
+.features { display: flex; gap: 6px; flex-wrap: wrap; }
+.features span { font-size: 12px; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 2px 8px; }
 .specs { font-size: 13px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
 .card .foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
 .card .foot button { padding: 3px 8px; font-size: 13px; }

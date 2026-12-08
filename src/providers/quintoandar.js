@@ -16,7 +16,24 @@ const HEADERS = { 'Content-Type': 'application/json', Origin: SITE, Referer: `${
 const FIELDS = [
   'id', 'rent', 'salePrice', 'iptuPlusCondominium', 'condominium', 'iptu', 'area', 'bedrooms',
   'bathrooms', 'parkingSpaces', 'address', 'city', 'regionName', 'neighbourhood', 'type', 'coverImage',
+  'amenities', 'installations', 'isFurnished',
 ];
+
+// amenities/installations do QuintoAndar -> etiquetas de FEATURES (db.js). Vêm bem
+// preenchidas nos imóveis do próprio QuintoAndar (vistoria) e quase nunca nos classificados.
+const AMENITY_FEATURES = {
+  ARMARIOS_NA_COZINHA: 'armarios_cozinha',
+  ARMARIOS_EMBUTIDOS_NO_QUARTO: 'armarios_quarto',
+  CLOSET: 'armarios_quarto',
+  ARMARIOS_NOS_BANHEIROS: 'armarios_banheiro',
+};
+
+function features(s) {
+  const tags = [...(s.amenities || []), ...(s.installations || [])].map((a) => AMENITY_FEATURES[a]);
+  const furnished = Array.isArray(s.isFurnished) ? s.isFurnished[0] : s.isFurnished;
+  if (furnished === true) tags.push('mobiliado');
+  return [...new Set(tags.filter(Boolean))];
+}
 
 const HOUSE_TYPES = { APARTMENT: ['Apartamento'], HOME: ['Casa', 'CasaCondominio'], ANY: [] };
 const TYPE_LABELS = { Apartamento: 'Apartamento', Casa: 'Casa', CasaCondominio: 'Casa de condomínio', StudioOuKitchenette: 'Kitnet/Studio' };
@@ -74,6 +91,7 @@ function toListing(hit, business) {
     parking: s.parkingSpaces ?? null,
     neighborhood: s.neighbourhood || s.regionName || null,
     address: [s.address, s.neighbourhood, s.city].filter(Boolean).join(', '),
+    features: JSON.stringify(features(s)),
     _city: s.city,
     _type: s.type,
   };

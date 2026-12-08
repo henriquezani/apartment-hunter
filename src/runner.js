@@ -6,14 +6,14 @@ const pending = new Map(); // searchId -> trigger de pedidos que chegaram durant
 
 const upsert = db.prepare(`
   INSERT INTO listings (search_id, source, external_id, title, url, image, price, condo_fee, iptu,
-                        area, bedrooms, bathrooms, parking, neighborhood, address)
+                        area, bedrooms, bathrooms, parking, neighborhood, address, features)
   VALUES (:search_id, :source, :external_id, :title, :url, :image, :price, :condo_fee, :iptu,
-          :area, :bedrooms, :bathrooms, :parking, :neighborhood, :address)
+          :area, :bedrooms, :bathrooms, :parking, :neighborhood, :address, :features)
   ON CONFLICT (search_id, source, external_id) DO UPDATE SET
     title = excluded.title, url = excluded.url, image = excluded.image, price = excluded.price,
     condo_fee = excluded.condo_fee, iptu = excluded.iptu, area = excluded.area,
     bedrooms = excluded.bedrooms, bathrooms = excluded.bathrooms, parking = excluded.parking,
-    neighborhood = excluded.neighborhood, address = excluded.address,
+    neighborhood = excluded.neighborhood, address = excluded.address, features = excluded.features,
     last_seen = datetime('now'), active = 1
 `);
 
@@ -63,7 +63,7 @@ function dedupe(searchId) {
   }
 }
 
-const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms', 'use_total'];
+const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms', 'use_total', 'furniture'];
 
 export async function runSearch(searchId, trigger = 'manual') {
   if (running.has(searchId)) {
@@ -96,7 +96,7 @@ export async function runSearch(searchId, trigger = 'manual') {
         for (const item of items) {
           // Campos com "_" são auxiliares do provider e não vão para o banco.
           const row = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
-          upsert.run({ search_id: searchId, ...row });
+          upsert.run({ search_id: searchId, features: null, ...row });
         }
         db.exec('COMMIT');
         found += items.length;

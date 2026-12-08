@@ -3,6 +3,8 @@ const brl = (v) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'curr
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-BR') : 'nunca');
 const SOURCES = { vivareal: 'VivaReal', quintoandar: 'QuintoAndar' };
+const FURNITURE = { cabinets: 'com armários', kitchen: 'armários na cozinha', furnished: 'mobiliado' };
+const FEATURE_LABELS = { armarios_cozinha: 'Armários cozinha', armarios_quarto: 'Armários quarto', armarios_banheiro: 'Armários banheiro', mobiliado: 'Mobiliado' };
 const TYPES = { APARTMENT: 'Apartamento', HOME: 'Casa', ANY: 'Qualquer tipo' };
 
 const state = { searches: [], selected: null, filter: 'active', sort: 'newest', editing: null };
@@ -61,6 +63,7 @@ function renderDetail() {
   $('#d-meta').textContent =
     `${s.city}/${s.state} · ${s.business === 'SALE' ? 'Venda' : 'Aluguel'} · ${TYPES[s.property_type]} · ${priceRange(s)}` +
     (s.min_bedrooms ? ` · ${s.min_bedrooms}+ quartos` : '') +
+    (s.furniture ? ` · ${FURNITURE[s.furniture]}` : '') +
     ` · última busca: ${s.running ? 'rodando agora…' : fmtDate(s.last_run_at)}`;
   $('#d-error').hidden = !s.last_error;
   $('#d-error').textContent = s.last_error ? `Erro na última busca: ${s.last_error}` : '';
@@ -78,6 +81,7 @@ function fmtFilters(f) {
     priceRange(f),
     TYPES[f.property_type],
     f.min_bedrooms ? `${f.min_bedrooms}+ quartos` : null,
+    f.furniture ? FURNITURE[f.furniture] : null,
   ].filter(Boolean).join(' · ');
 }
 
@@ -140,6 +144,7 @@ function card(l) {
       <a class="title" href="${esc(l.url)}" target="_blank" rel="noopener" data-open>${esc(l.title)}</a>
       <div class="specs">${specs.map((x) => `<span>${x}</span>`).join('')}</div>
       <div class="specs">📍 ${esc(l.neighborhood || l.address)}</div>
+      ${l.features?.length ? `<div class="features">${l.features.map((f) => `<span>🗄️ ${FEATURE_LABELS[f] || esc(f)}</span>`).join('')}</div>` : ''}
     </div>
     <div class="foot">
       <span>${SOURCES[l.source] || esc(l.source)} · ${fmtDate(l.first_seen)}</span>

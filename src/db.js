@@ -7,6 +7,28 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'apartments.db'));
 
+// Etiquetas de móveis que os providers devolvem em `features`, a partir dos campos
+// dos portais (VivaReal: amenities; QuintoAndar: amenities/installations/isFurnished).
+export const FEATURES = {
+  armarios_cozinha: 'Armários na cozinha',
+  armarios_quarto: 'Armários no quarto',
+  armarios_banheiro: 'Armários no banheiro',
+  mobiliado: 'Mobiliado',
+};
+
+// Filtro de móveis da configuração -> etiquetas aceitas (basta uma).
+export const FURNITURE_FILTERS = {
+  cabinets: ['armarios_cozinha', 'armarios_quarto', 'armarios_banheiro'],
+  kitchen: ['armarios_cozinha'],
+  furnished: ['mobiliado'],
+};
+
+// Etiquetas de um anúncio somadas às das cópias escondidas dele em outros portais
+// (um portal pode informar os armários e o outro não).
+export const featuresOf = (l) =>
+  `(SELECT json_group_array(DISTINCT f.value) FROM listings d, json_each(COALESCE(d.features, '[]')) f
+    WHERE d.id = ${l}.id OR d.duplicate_of = ${l}.id)`;
+
 // Custo mensal total de um anúncio: aluguel + condomínio + IPTU (anual / 12).
 export const totalExpr = (l) =>
   `(COALESCE(${l}.price, 0) + COALESCE(${l}.condo_fee, 0) + ROUND(COALESCE(${l}.iptu, 0) / 12.0))`;
@@ -90,6 +112,14 @@ const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all(
 if (!hasColumn('searches', 'use_total')) {
   // 1 = a faixa de preço vale para aluguel + condomínio + IPTU mensal.
   db.exec('ALTER TABLE searches ADD COLUMN use_total INTEGER NOT NULL DEFAULT 0');
+}
+if (!hasColumn('listings', 'features')) {
+  // JSON com etiquetas normalizadas que o portal informa (ver FEATURES abaixo).
+  db.exec('ALTER TABLE listings ADD COLUMN features TEXT');
+}
+if (!hasColumn('searches', 'furniture')) {
+  // Filtro de móveis: NULL (qualquer) | cabinets | kitchen | furnished.
+  db.exec('ALTER TABLE searches ADD COLUMN furniture TEXT');
 }
 if (!hasColumn('listings', 'duplicate_of')) {
   // Id do anúncio (de outra fonte) do qual este é cópia; cópias ficam fora das listas.

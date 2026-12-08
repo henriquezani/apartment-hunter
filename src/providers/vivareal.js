@@ -43,6 +43,14 @@ function annualIptu(pricing) {
   return looksAnnual ? v : v * 12;
 }
 
+// amenities do VivaReal -> etiquetas de FEATURES (db.js). Poucos anunciantes preenchem.
+const AMENITY_FEATURES = {
+  KITCHEN_CABINETS: 'armarios_cozinha',
+  BUILTIN_WARDROBE: 'armarios_quarto',
+  FURNISHED: 'mobiliado',
+};
+const features = (amenities = []) => [...new Set(amenities.map((a) => AMENITY_FEATURES[a]).filter(Boolean))];
+
 function toListing(item, business) {
   const l = item.listing;
   const pricing = (l.pricingInfos || []).find((p) => p.businessType === business) || {};
@@ -62,6 +70,7 @@ function toListing(item, business) {
     parking: l.parkingSpaces?.[0] ?? null,
     neighborhood: a.neighborhood || null,
     address: [a.street, a.streetNumber, a.neighborhood, a.city].filter(Boolean).join(', '),
+    features: JSON.stringify(features(l.amenities)),
     _unitTypes: l.unitTypes || [],
   };
 }
