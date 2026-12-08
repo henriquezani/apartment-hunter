@@ -85,7 +85,8 @@ function card(l) {
   ].filter(Boolean);
   return `
   <article class="card ${l.seen ? '' : 'unseen'}" data-id="${l.id}">
-    <a class="img" href="${esc(l.url)}" target="_blank" rel="noopener" data-open style="background-image:url('${esc(l.image)}')">
+    <a class="img" href="${esc(l.url)}" target="_blank" rel="noopener" data-open>
+      ${l.image ? `<img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
       ${l.seen ? '' : '<span class="badge">NOVO</span>'}
     </a>
     <div class="body">

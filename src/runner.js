@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { providers } from './providers/index.js';
 
 const running = new Set();
+const pending = new Set(); // pedidos que chegaram durante uma execução
 
 const upsert = db.prepare(`
   INSERT INTO listings (search_id, source, external_id, title, url, image, price, condo_fee, iptu,
@@ -17,7 +18,11 @@ const upsert = db.prepare(`
 `);
 
 export async function runSearch(searchId) {
-  if (running.has(searchId)) return { skipped: true };
+  if (running.has(searchId)) {
+    // A config pode ter mudado no meio: roda de novo assim que terminar.
+    pending.add(searchId);
+    return { queued: true };
+  }
   const cfg = db.prepare('SELECT * FROM searches WHERE id = ?').get(searchId);
   if (!cfg) throw new Error('Configuração não encontrada');
 
@@ -53,6 +58,7 @@ export async function runSearch(searchId) {
     return { found, errors };
   } finally {
     running.delete(searchId);
+    if (pending.delete(searchId)) runSearch(searchId).catch(console.error);
   }
 }
 

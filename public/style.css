@@ -54,7 +54,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
 .card.unseen { border-color: var(--new); box-shadow: 0 0 0 1px var(--new); }
-.card .img { aspect-ratio: 3/2; background: #dde1e7 center/cover no-repeat; position: relative; display: block; }
+.card .img { aspect-ratio: 3/2; background: #dde1e7; position: relative; display: block; overflow: hidden; }
+.card .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .img .badge { position: absolute; top: 8px; left: 8px; }
 .card .body { padding: 12px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .price { font-size: 20px; font-weight: 700; }
