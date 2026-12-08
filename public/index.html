@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Apartment Hunter</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside>
+    <header>
+      <h1>🏠 Apartment Hunter</h1>
+      <button id="btn-new" class="primary">+ Nova configuração</button>
+    </header>
+    <ul id="search-list"></ul>
+  </aside>
+
+  <main>
+    <div id="empty" class="empty">Crie uma configuração de busca para começar.</div>
+
+    <section id="detail" hidden>
+      <div class="detail-head">
+        <div>
+          <h2 id="d-name"></h2>
+          <p id="d-meta" class="muted"></p>
+          <p id="d-error" class="error" hidden></p>
+        </div>
+        <div class="actions">
+          <button id="btn-run">↻ Buscar agora</button>
+          <button id="btn-seen">✓ Marcar tudo como visto</button>
+          <button id="btn-edit">Editar</button>
+          <button id="btn-toggle"></button>
+          <button id="btn-delete" class="danger">Excluir</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="tabs" id="filter-tabs">
+          <button data-filter="active" class="active">Todos</button>
+          <button data-filter="unseen">Novos</button>
+          <button data-filter="favorites">★ Favoritos</button>
+          <button data-filter="hidden">Ocultos</button>
+          <button data-filter="inactive">Saíram do ar</button>
+        </div>
+        <select id="sort">
+          <option value="newest">Mais recentes</option>
+          <option value="price_asc">Menor preço</option>
+          <option value="price_desc">Maior preço</option>
+          <option value="area_desc">Maior área</option>
+        </select>
+      </div>
+
+      <div id="listings" class="grid"></div>
+    </section>
+  </main>
+
+  <dialog id="dlg">
+    <form id="search-form" method="dialog">
+      <h3 id="dlg-title">Nova configuração</h3>
+      <label>Nome <input name="name" required placeholder="Americana até 2k" /></label>
+      <div class="row">
+        <label>Cidade <input name="city" required placeholder="Americana" /></label>
+        <label>Estado <input name="state" value="São Paulo" required /></label>
+      </div>
+      <div class="row">
+        <label>Preço mínimo <input name="min_price" type="number" min="0" step="50" placeholder="1500" /></label>
+        <label>Preço máximo <input name="max_price" type="number" min="0" step="50" placeholder="2000" /></label>
+      </div>
+      <div class="row">
+        <label>Negócio
+          <select name="business"><option value="RENTAL">Aluguel</option><option value="SALE">Venda</option></select>
+        </label>
+        <label>Tipo
+          <select name="property_type">
+            <option value="APARTMENT">Apartamento</option>
+            <option value="HOME">Casa</option>
+            <option value="ANY">Qualquer</option>
+          </select>
+        </label>
+        <label>Quartos (mín.) <input name="min_bedrooms" type="number" min="0" max="10" /></label>
+      </div>
+      <menu>
+        <button type="button" id="dlg-cancel">Cancelar</button>
+        <button type="submit" class="primary">Salvar</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

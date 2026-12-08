@@ -1,0 +1,79 @@
+:root {
+  --bg: #f5f6f8;
+  --panel: #fff;
+  --border: #e2e5ea;
+  --text: #1d2230;
+  --muted: #6b7280;
+  --accent: #2563eb;
+  --danger: #dc2626;
+  --new: #16a34a;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+body { margin: 0; display: flex; min-height: 100vh; background: var(--bg); }
+
+aside { width: 290px; background: var(--panel); border-right: 1px solid var(--border); flex-shrink: 0; }
+aside header { padding: 16px; border-bottom: 1px solid var(--border); }
+aside h1 { font-size: 18px; margin: 0 0 12px; }
+aside header button { width: 100%; }
+#search-list { list-style: none; margin: 0; padding: 8px; }
+#search-list li {
+  padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 4px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+#search-list li:hover { background: var(--bg); }
+#search-list li.selected { background: #e8efff; }
+#search-list li.disabled .s-name { color: var(--muted); text-decoration: line-through; }
+.s-name { font-weight: 600; font-size: 14px; }
+.s-sub { font-size: 12px; color: var(--muted); }
+.badge { background: var(--new); color: #fff; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
+
+main { flex: 1; padding: 24px; min-width: 0; }
+.empty { color: var(--muted); text-align: center; margin-top: 80px; }
+.detail-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.detail-head h2 { margin: 0 0 4px; }
+.muted { color: var(--muted); margin: 0; font-size: 14px; }
+.error { color: var(--danger); font-size: 13px; margin: 6px 0 0; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+
+button, select, input {
+  font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 12px; background: var(--panel); color: var(--text);
+}
+button { cursor: pointer; }
+button:hover { border-color: #c5cad3; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.danger { color: var(--danger); }
+button:disabled { opacity: .6; cursor: wait; }
+
+.toolbar { display: flex; justify-content: space-between; align-items: center; margin: 20px 0 16px; gap: 12px; flex-wrap: wrap; }
+.tabs { display: flex; gap: 4px; }
+.tabs button.active { background: var(--text); color: #fff; border-color: var(--text); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.card.unseen { border-color: var(--new); box-shadow: 0 0 0 1px var(--new); }
+.card .img { aspect-ratio: 3/2; background: #dde1e7 center/cover no-repeat; position: relative; display: block; }
+.card .img .badge { position: absolute; top: 8px; left: 8px; }
+.card .body { padding: 12px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.price { font-size: 20px; font-weight: 700; }
+.fees { font-size: 12px; color: var(--muted); }
+.card .title { font-size: 14px; color: var(--text); text-decoration: none; font-weight: 500; }
+.card .title:hover { text-decoration: underline; }
+.specs { font-size: 13px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+.card .foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.card .foot button { padding: 3px 8px; font-size: 13px; }
+.fav-on { color: #eab308; }
+
+dialog { border: none; border-radius: 12px; padding: 24px; width: min(560px, 95vw); }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+dialog h3 { margin-top: 0; }
+dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 12px; flex: 1; }
+dialog .row { display: flex; gap: 12px; }
+dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 8px 0 0; }
+
+@media (max-width: 760px) {
+  body { flex-direction: column; }
+  aside { width: 100%; }
+}

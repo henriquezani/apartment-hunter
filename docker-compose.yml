@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    container_name: apartment-hunter
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      INTERVAL_MINUTES: ${INTERVAL_MINUTES:-60}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
+      BASIC_AUTH_PASS: ${BASIC_AUTH_PASS:-}
+      TZ: America/Sao_Paulo
+    volumes:
+      - apartment-data:/app/data
+
+volumes:
+  apartment-data:

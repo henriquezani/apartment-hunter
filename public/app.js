@@ -1,0 +1,210 @@
+const $ = (s) => document.querySelector(s);
+const brl = (v) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-BR') : 'nunca');
+const TYPES = { APARTMENT: 'Apartamento', HOME: 'Casa', ANY: 'Qualquer tipo' };
+
+const state = { searches: [], selected: null, filter: 'active', sort: 'newest', editing: null };
+
+async function api(path, opts = {}) {
+  const res = await fetch('/api' + path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+  return res.status === 204 ? null : res.json();
+}
+
+function priceRange(s) {
+  if (s.min_price && s.max_price) return `${brl(s.min_price)} – ${brl(s.max_price)}`;
+  if (s.max_price) return `até ${brl(s.max_price)}`;
+  if (s.min_price) return `a partir de ${brl(s.min_price)}`;
+  return 'qualquer preço';
+}
+
+async function loadSearches() {
+  state.searches = await api('/searches');
+  if (!state.selected && state.searches.length) state.selected = state.searches[0].id;
+  if (!state.searches.find((s) => s.id === state.selected)) state.selected = state.searches[0]?.id ?? null;
+  renderSidebar();
+  renderDetail();
+}
+
+function renderSidebar() {
+  $('#search-list').innerHTML = state.searches
+    .map(
+      (s) => `
+    <li data-id="${s.id}" class="${s.id === state.selected ? 'selected' : ''} ${s.enabled ? '' : 'disabled'}">
+      <div>
+        <div class="s-name">${esc(s.name)}</div>
+        <div class="s-sub">${esc(s.city)} · ${priceRange(s)} · ${s.total} anúncios</div>
+      </div>
+      ${s.unseen ? `<span class="badge">${s.unseen}</span>` : ''}
+    </li>`
+    )
+    .join('');
+}
+
+function current() {
+  return state.searches.find((s) => s.id === state.selected);
+}
+
+function renderDetail() {
+  const s = current();
+  $('#empty').hidden = !!s;
+  $('#detail').hidden = !s;
+  if (!s) return;
+  $('#d-name').textContent = s.name;
+  $('#d-meta').textContent =
+    `${s.city}/${s.state} · ${s.business === 'SALE' ? 'Venda' : 'Aluguel'} · ${TYPES[s.property_type]} · ${priceRange(s)}` +
+    (s.min_bedrooms ? ` · ${s.min_bedrooms}+ quartos` : '') +
+    ` · última busca: ${s.running ? 'rodando agora…' : fmtDate(s.last_run_at)}`;
+  $('#d-error').hidden = !s.last_error;
+  $('#d-error').textContent = s.last_error ? `Erro na última busca: ${s.last_error}` : '';
+  $('#btn-toggle').textContent = s.enabled ? '⏸ Pausar' : '▶ Ativar';
+  loadListings();
+}
+
+async function loadListings() {
+  const s = current();
+  if (!s) return;
+  const rows = await api(`/searches/${s.id}/listings?filter=${state.filter}&sort=${state.sort}`);
+  $('#listings').innerHTML = rows.length
+    ? rows.map(card).join('')
+    : `<p class="muted">Nenhum anúncio${s.running ? ' ainda — a busca está rodando.' : '.'}</p>`;
+}
+
+function card(l) {
+  const total = (l.price || 0) + (l.condo_fee || 0) + Math.round((l.iptu || 0) / 12);
+  const specs = [
+    l.area && `${l.area} m²`,
+    l.bedrooms != null && `${l.bedrooms} quarto${l.bedrooms === 1 ? '' : 's'}`,
+    l.bathrooms != null && `${l.bathrooms} banh.`,
+    l.parking != null && `${l.parking} vaga${l.parking === 1 ? '' : 's'}`,
+  ].filter(Boolean);
+  return `
+  <article class="card ${l.seen ? '' : 'unseen'}" data-id="${l.id}">
+    <a class="img" href="${esc(l.url)}" target="_blank" rel="noopener" data-open style="background-image:url('${esc(l.image)}')">
+      ${l.seen ? '' : '<span class="badge">NOVO</span>'}
+    </a>
+    <div class="body">
+      <div class="price">${brl(l.price)}</div>
+      <div class="fees">Cond. ${brl(l.condo_fee)} · IPTU ${brl(l.iptu ? Math.round(l.iptu / 12) : null)}/mês · <b>Total ≈ ${brl(total)}</b></div>
+      <a class="title" href="${esc(l.url)}" target="_blank" rel="noopener" data-open>${esc(l.title)}</a>
+      <div class="specs">${specs.map((x) => `<span>${x}</span>`).join('')}</div>
+      <div class="specs">📍 ${esc(l.neighborhood || l.address)}</div>
+    </div>
+    <div class="foot">
+      <span>${esc(l.source)} · ${fmtDate(l.first_seen)}</span>
+      <span>
+        <button data-act="favorite" class="${l.favorite ? 'fav-on' : ''}" title="Favoritar">${l.favorite ? '★' : '☆'}</button>
+        <button data-act="seen" title="${l.seen ? 'Marcar como novo' : 'Marcar como visto'}">${l.seen ? '●' : '✓'}</button>
+        <button data-act="hidden" title="${l.hidden ? 'Mostrar' : 'Ocultar'}">${l.hidden ? '↺' : '✕'}</button>
+      </span>
+    </div>
+  </article>`;
+}
+
+// ---- eventos ----
+$('#search-list').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  state.selected = Number(li.dataset.id);
+  renderSidebar();
+  renderDetail();
+});
+
+$('#filter-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.filter = b.dataset.filter;
+  document.querySelectorAll('#filter-tabs button').forEach((x) => x.classList.toggle('active', x === b));
+  loadListings();
+});
+
+$('#sort').addEventListener('change', (e) => {
+  state.sort = e.target.value;
+  loadListings();
+});
+
+$('#listings').addEventListener('click', async (e) => {
+  const cardEl = e.target.closest('.card');
+  if (!cardEl) return;
+  const id = cardEl.dataset.id;
+  if (e.target.closest('[data-open]')) {
+    api(`/listings/${id}`, { method: 'PATCH', body: { seen: true } }).then(loadSearches);
+    return;
+  }
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const l = await api(`/listings/${id}`);
+  await api(`/listings/${id}`, { method: 'PATCH', body: { [act]: !l[act] } });
+  loadSearches();
+});
+
+$('#btn-run').addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  e.target.textContent = 'Buscando…';
+  try {
+    const r = await api(`/searches/${state.selected}/run`, { method: 'POST' });
+    if (r.errors?.length) alert('Erros: ' + r.errors.join('\n'));
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    e.target.disabled = false;
+    e.target.textContent = '↻ Buscar agora';
+    loadSearches();
+  }
+});
+
+$('#btn-seen').addEventListener('click', async () => {
+  await api(`/searches/${state.selected}/mark-all-seen`, { method: 'POST' });
+  loadSearches();
+});
+
+$('#btn-toggle').addEventListener('click', async () => {
+  await api(`/searches/${state.selected}`, { method: 'PUT', body: { enabled: !current().enabled } });
+  loadSearches();
+});
+
+$('#btn-delete').addEventListener('click', async () => {
+  if (!confirm(`Excluir "${current().name}" e todos os anúncios dela?`)) return;
+  await api(`/searches/${state.selected}`, { method: 'DELETE' });
+  state.selected = null;
+  loadSearches();
+});
+
+// ---- formulário ----
+const form = $('#search-form');
+function openForm(s) {
+  state.editing = s?.id ?? null;
+  $('#dlg-title').textContent = s ? 'Editar configuração' : 'Nova configuração';
+  form.reset();
+  if (s) for (const el of form.elements) if (el.name && s[el.name] != null) el.value = s[el.name];
+  $('#dlg').showModal();
+}
+$('#btn-new').addEventListener('click', () => openForm());
+$('#btn-edit').addEventListener('click', () => openForm(current()));
+$('#dlg-cancel').addEventListener('click', () => $('#dlg').close());
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(form));
+  try {
+    if (state.editing) {
+      await api(`/searches/${state.editing}`, { method: 'PUT', body });
+    } else {
+      const s = await api('/searches', { method: 'POST', body });
+      state.selected = s.id;
+    }
+    $('#dlg').close();
+    loadSearches();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+loadSearches();
+setInterval(loadSearches, 30_000);

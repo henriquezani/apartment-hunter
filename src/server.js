@@ -1,0 +1,150 @@
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { db } from './db.js';
+import { runSearch, runAll, isRunning } from './runner.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const INTERVAL_MINUTES = Number(process.env.INTERVAL_MINUTES || 60);
+const { BASIC_AUTH_USER, BASIC_AUTH_PASS } = process.env;
+
+const app = express();
+app.use(express.json());
+
+// Autenticação básica opcional (recomendado ao expor no servidor).
+if (BASIC_AUTH_USER && BASIC_AUTH_PASS) {
+  const expected = 'Basic ' + Buffer.from(`${BASIC_AUTH_USER}:${BASIC_AUTH_PASS}`).toString('base64');
+  app.use((req, res, next) => {
+    if (req.headers.authorization === expected) return next();
+    res.set('WWW-Authenticate', 'Basic realm="apartment-hunter"').status(401).send('Auth required');
+  });
+}
+
+app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+
+const FIELDS = ['name', 'city', 'state', 'min_price', 'max_price', 'business', 'property_type', 'min_bedrooms', 'enabled'];
+
+function parseSearch(body) {
+  const s = {};
+  for (const f of FIELDS) if (body[f] !== undefined) s[f] = body[f] === '' ? null : body[f];
+  for (const f of ['min_price', 'max_price', 'min_bedrooms']) if (s[f] != null) s[f] = Number(s[f]);
+  if (s.enabled !== undefined) s.enabled = s.enabled ? 1 : 0;
+  if (s.business && !['RENTAL', 'SALE'].includes(s.business)) throw new Error('business inválido');
+  if (s.property_type && !['APARTMENT', 'HOME', 'ANY'].includes(s.property_type)) throw new Error('property_type inválido');
+  return s;
+}
+
+const searchWithStats = `
+  SELECT s.*,
+    (SELECT COUNT(*) FROM listings l WHERE l.search_id = s.id AND l.active = 1 AND l.hidden = 0) AS total,
+    (SELECT COUNT(*) FROM listings l WHERE l.search_id = s.id AND l.active = 1 AND l.hidden = 0 AND l.seen = 0) AS unseen
+  FROM searches s`;
+
+const withRunning = (s) => s && { ...s, running: isRunning(s.id) };
+
+// ---- Configurações de busca ----
+app.get('/api/searches', (req, res) => {
+  res.json(db.prepare(`${searchWithStats} ORDER BY s.id`).all().map(withRunning));
+});
+
+app.get('/api/searches/:id', (req, res) => {
+  const s = db.prepare(`${searchWithStats} WHERE s.id = ?`).get(req.params.id);
+  s ? res.json(withRunning(s)) : res.status(404).json({ error: 'not found' });
+});
+
+app.post('/api/searches', (req, res) => {
+  try {
+    const s = parseSearch(req.body);
+    if (!s.name || !s.city) return res.status(400).json({ error: 'name e city são obrigatórios' });
+    const cols = Object.keys(s);
+    const { lastInsertRowid } = db
+      .prepare(`INSERT INTO searches (${cols.join(',')}) VALUES (${cols.map((c) => ':' + c).join(',')})`)
+      .run(s);
+    runSearch(Number(lastInsertRowid)).catch(console.error); // primeira busca imediata
+    res.status(201).json(db.prepare('SELECT * FROM searches WHERE id = ?').get(lastInsertRowid));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.put('/api/searches/:id', (req, res) => {
+  try {
+    const s = parseSearch(req.body);
+    const cols = Object.keys(s);
+    if (!cols.length) return res.status(400).json({ error: 'nada para atualizar' });
+    db.prepare(`UPDATE searches SET ${cols.map((c) => `${c} = :${c}`).join(',')} WHERE id = :id`).run({
+      ...s,
+      id: Number(req.params.id),
+    });
+    res.json(db.prepare('SELECT * FROM searches WHERE id = ?').get(req.params.id));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.delete('/api/searches/:id', (req, res) => {
+  db.prepare('DELETE FROM searches WHERE id = ?').run(req.params.id);
+  res.status(204).end();
+});
+
+app.post('/api/searches/:id/run', async (req, res) => {
+  try {
+    res.json(await runSearch(Number(req.params.id)));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/searches/:id/mark-all-seen', (req, res) => {
+  db.prepare('UPDATE listings SET seen = 1 WHERE search_id = ?').run(req.params.id);
+  res.status(204).end();
+});
+
+// ---- Anúncios ----
+const SORTS = {
+  newest: 'first_seen DESC',
+  price_asc: 'price ASC',
+  price_desc: 'price DESC',
+  area_desc: 'area DESC',
+};
+
+app.get('/api/searches/:id/listings', (req, res) => {
+  const where = ['search_id = :id'];
+  const { filter = 'active', sort = 'newest' } = req.query;
+  if (filter === 'active') where.push('active = 1 AND hidden = 0');
+  if (filter === 'unseen') where.push('active = 1 AND hidden = 0 AND seen = 0');
+  if (filter === 'favorites') where.push('favorite = 1');
+  if (filter === 'hidden') where.push('hidden = 1');
+  if (filter === 'inactive') where.push('active = 0');
+  const rows = db
+    .prepare(`SELECT * FROM listings WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort] || SORTS.newest}`)
+    .all({ id: Number(req.params.id) });
+  res.json(rows);
+});
+
+app.get('/api/listings/:id', (req, res) => {
+  const l = db.prepare('SELECT * FROM listings WHERE id = ?').get(req.params.id);
+  l ? res.json(l) : res.status(404).json({ error: 'not found' });
+});
+
+app.patch('/api/listings/:id', (req, res) => {
+  const allowed = ['seen', 'favorite', 'hidden'];
+  const set = Object.fromEntries(
+    Object.entries(req.body).filter(([k]) => allowed.includes(k)).map(([k, v]) => [k, v ? 1 : 0])
+  );
+  const cols = Object.keys(set);
+  if (!cols.length) return res.status(400).json({ error: 'nada para atualizar' });
+  db.prepare(`UPDATE listings SET ${cols.map((c) => `${c} = :${c}`).join(',')} WHERE id = :id`).run({
+    ...set,
+    id: Number(req.params.id),
+  });
+  res.json(db.prepare('SELECT * FROM listings WHERE id = ?').get(req.params.id));
+});
+
+app.get('/api/health', (req, res) => res.json({ ok: true }));
+
+app.listen(PORT, () => {
+  console.log(`apartment-hunter rodando em http://localhost:${PORT} (busca a cada ${INTERVAL_MINUTES} min)`);
+  runAll();
+  setInterval(runAll, INTERVAL_MINUTES * 60 * 1000);
+});

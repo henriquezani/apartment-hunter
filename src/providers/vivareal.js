@@ -1,0 +1,88 @@
+// Provider VivaReal: usa a API pública (glue-api) que o próprio site consome.
+// Cidade e faixa de preço são filtradas pela API; tipo de imóvel e quartos
+// são filtrados aqui, porque a API ignora parte desses parâmetros.
+
+const BASE_URL = 'https://glue-api.vivareal.com/v2/listings';
+const SITE = 'https://www.vivareal.com.br';
+const PAGE_SIZE = 50;
+const MAX_RESULTS = Number(process.env.VIVAREAL_MAX_RESULTS || 1000);
+
+const HEADERS = {
+  'x-domain': 'www.vivareal.com.br',
+  'User-Agent':
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  Origin: SITE,
+  Referer: `${SITE}/`,
+  Accept: 'application/json',
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function imageUrl(medias = []) {
+  const img = medias.find((m) => m.type === 'IMAGE');
+  if (!img) return null;
+  return img.url
+    .replace('{action}', 'crop')
+    .replace('{width}x{height}', '480x320')
+    .replace('{description}', 'foto');
+}
+
+function toListing(item, business) {
+  const l = item.listing;
+  const pricing = (l.pricingInfos || []).find((p) => p.businessType === business) || {};
+  const a = l.address || {};
+  return {
+    source: 'vivareal',
+    external_id: String(l.id),
+    title: item.link?.name || l.title || `${l.unitTypes?.[0] || 'Imóvel'} em ${a.neighborhood || a.city}`,
+    url: item.link?.href ? SITE + item.link.href : null,
+    image: imageUrl(item.medias),
+    price: pricing.price ? Number(pricing.price) : null,
+    condo_fee: pricing.monthlyCondoFee ? Number(pricing.monthlyCondoFee) : null,
+    iptu: pricing.yearlyIptu ? Number(pricing.yearlyIptu) : null,
+    area: l.usableAreas?.[0] ? Number(l.usableAreas[0]) : null,
+    bedrooms: l.bedrooms?.[0] ?? null,
+    bathrooms: l.bathrooms?.[0] ?? null,
+    parking: l.parkingSpaces?.[0] ?? null,
+    neighborhood: a.neighborhood || null,
+    address: [a.street, a.streetNumber, a.neighborhood, a.city].filter(Boolean).join(', '),
+    _unitTypes: l.unitTypes || [],
+  };
+}
+
+export async function search(cfg) {
+  const results = [];
+  for (let from = 0; from < MAX_RESULTS; from += PAGE_SIZE) {
+    const params = new URLSearchParams({
+      addressCity: cfg.city,
+      addressState: cfg.state,
+      addressCountry: 'Brasil',
+      business: cfg.business,
+      listingType: 'USED',
+      categoryPage: 'RESULT',
+      size: String(PAGE_SIZE),
+      from: String(from),
+    });
+    if (cfg.min_price) params.set('priceMin', String(cfg.min_price));
+    if (cfg.max_price) params.set('priceMax', String(cfg.max_price));
+    if (cfg.property_type !== 'ANY') params.set('unitTypes', cfg.property_type);
+
+    const res = await fetch(`${BASE_URL}?${params}`, { headers: HEADERS });
+    if (!res.ok) throw new Error(`VivaReal respondeu HTTP ${res.status}`);
+    const data = await res.json();
+    const page = data?.search?.result?.listings || [];
+    results.push(...page.map((i) => toListing(i, cfg.business)));
+
+    const total = data?.search?.totalCount ?? 0;
+    if (page.length < PAGE_SIZE || from + PAGE_SIZE >= total) break;
+    await sleep(800); // não martelar a API
+  }
+
+  return results.filter((r) => {
+    if (cfg.property_type !== 'ANY' && !r._unitTypes.includes(cfg.property_type)) return false;
+    if (cfg.min_bedrooms && (r.bedrooms ?? 0) < cfg.min_bedrooms) return false;
+    if (cfg.min_price && r.price != null && r.price < cfg.min_price) return false;
+    if (cfg.max_price && r.price != null && r.price > cfg.max_price) return false;
+    return true;
+  });
+}
