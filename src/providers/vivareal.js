@@ -1,20 +1,24 @@
 // Provider VivaReal: usa a API pública (glue-api) que o próprio site consome.
 // Cidade e faixa de preço são filtradas pela API; tipo de imóvel e quartos
 // são filtrados aqui, porque a API ignora parte desses parâmetros.
+//
+// A API fica atrás do Cloudflare, que bloqueia o fetch do Node pela impressão
+// digital TLS/HTTP2. O `impit` reproduz a assinatura de um Chrome real.
+import { Impit } from 'impit';
 
 const BASE_URL = 'https://glue-api.vivareal.com/v2/listings';
 const SITE = 'https://www.vivareal.com.br';
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 30; // limite máximo aceito pela API
 const MAX_RESULTS = Number(process.env.VIVAREAL_MAX_RESULTS || 1000);
 
+// User-Agent e headers de navegador vêm do impit; aqui só os específicos do site.
 const HEADERS = {
   'x-domain': 'www.vivareal.com.br',
-  'User-Agent':
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
   Origin: SITE,
   Referer: `${SITE}/`,
-  Accept: 'application/json',
 };
+
+const client = new Impit({ browser: 'chrome' });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -67,14 +71,18 @@ export async function search(cfg) {
     if (cfg.max_price) params.set('priceMax', String(cfg.max_price));
     if (cfg.property_type !== 'ANY') params.set('unitTypes', cfg.property_type);
 
-    const res = await fetch(`${BASE_URL}?${params}`, { headers: HEADERS });
-    if (!res.ok) throw new Error(`VivaReal respondeu HTTP ${res.status}`);
+    const res = await client.fetch(`${BASE_URL}?${params}`, { headers: HEADERS });
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 200);
+      throw new Error(`VivaReal respondeu HTTP ${res.status}: ${body}`);
+    }
     const data = await res.json();
     const page = data?.search?.result?.listings || [];
     results.push(...page.map((i) => toListing(i, cfg.business)));
 
     const total = data?.search?.totalCount ?? 0;
-    if (page.length < PAGE_SIZE || from + PAGE_SIZE >= total) break;
+    // A API às vezes devolve menos itens que o size, então o fim é pelo totalCount.
+    if (page.length === 0 || from + PAGE_SIZE >= total) break;
     await sleep(800); // não martelar a API
   }
 

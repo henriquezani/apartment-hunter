@@ -14,7 +14,7 @@ Automatiza a procura de apartamentos. Você cria **configurações de busca** (c
 
 | Fonte | Status |
 | --- | --- |
-| VivaReal | ✅ via API pública do site (`glue-api.vivareal.com`) |
+| VivaReal | ✅ via API pública do site (`glue-api.vivareal.com`), usando [`impit`](https://github.com/apify/impit) para passar pelo Cloudflare |
 
 Para adicionar outra fonte, crie `src/providers/<nome>.js` exportando `search(config)` que retorna a lista normalizada e registre em `src/providers/index.js`.
 
