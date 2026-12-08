@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, effectivePriceExpr, totalExpr, featuresOf, FURNITURE_FILTERS, FEATURES } from './db.js';
+import { db, effectivePriceExpr, totalExpr, featuresOf, FEATURES, FEATURE_GROUPS } from './db.js';
 import { runSearch, runAll, isRunning } from './runner.js';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -22,7 +22,7 @@ if (BASIC_AUTH_USER && BASIC_AUTH_PASS) {
 
 app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')));
 
-const FIELDS = ['name', 'city', 'state', 'min_price', 'max_price', 'business', 'property_type', 'min_bedrooms', 'enabled', 'use_total', 'furniture'];
+const FIELDS = ['name', 'city', 'state', 'min_price', 'max_price', 'business', 'property_type', 'min_bedrooms', 'enabled', 'use_total', 'required_features'];
 
 function parseSearch(body) {
   const s = {};
@@ -31,11 +31,14 @@ function parseSearch(body) {
   for (const f of ['enabled', 'use_total']) if (s[f] !== undefined) s[f] = s[f] && s[f] !== '0' ? 1 : 0;
   if (s.business && !['RENTAL', 'SALE'].includes(s.business)) throw new Error('business inválido');
   if (s.property_type && !['APARTMENT', 'HOME', 'ANY'].includes(s.property_type)) throw new Error('property_type inválido');
-  if (s.furniture != null && !FURNITURE_FILTERS[s.furniture]) throw new Error('furniture inválido');
+  if (s.required_features !== undefined) {
+    const list = Array.isArray(s.required_features) ? s.required_features : [];
+    const unknown = list.filter((f) => !FEATURES[f]);
+    if (unknown.length) throw new Error(`característica desconhecida: ${unknown.join(', ')}`);
+    s.required_features = list.length ? JSON.stringify([...new Set(list)]) : null;
+  }
   return s;
 }
-
-const furnitureMap = `'${JSON.stringify(FURNITURE_FILTERS)}'`;
 
 // Anúncios que respeitam os filtros ATUAIS da configuração (que pode ter sido
 // editada depois que os anúncios foram salvos).
@@ -44,9 +47,9 @@ const matchesSearch = (l, s) => `
   AND (${s}.min_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} >= ${s}.min_price)
   AND (${s}.max_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} <= ${s}.max_price)
   AND (${s}.min_bedrooms IS NULL OR COALESCE(${l}.bedrooms, 0) >= ${s}.min_bedrooms)
-  AND (${s}.furniture IS NULL OR EXISTS (
-    SELECT 1 FROM json_each(${featuresOf(l)}) f
-    WHERE f.value IN (SELECT value FROM json_each(${furnitureMap}, '$.' || ${s}.furniture))))`;
+  AND (${s}.required_features IS NULL OR NOT EXISTS (
+    SELECT 1 FROM json_each(${s}.required_features) r
+    WHERE r.value NOT IN (SELECT value FROM json_each(${featuresOf(l)}))))`;
 
 const searchWithStats = `
   SELECT s.*,
@@ -56,7 +59,8 @@ const searchWithStats = `
        AND ${matchesSearch('l', 's')}) AS unseen
   FROM searches s`;
 
-const withRunning = (s) => s && { ...s, running: isRunning(s.id) };
+const outSearch = (s) => s && { ...s, required_features: JSON.parse(s.required_features || '[]') };
+const withRunning = (s) => s && { ...outSearch(s), running: isRunning(s.id) };
 
 // ---- Configurações de busca ----
 app.get('/api/searches', (req, res) => {
@@ -77,7 +81,7 @@ app.post('/api/searches', (req, res) => {
       .prepare(`INSERT INTO searches (${cols.join(',')}) VALUES (${cols.map((c) => ':' + c).join(',')})`)
       .run(s);
     runSearch(Number(lastInsertRowid), 'created').catch(console.error); // primeira busca imediata
-    res.status(201).json(db.prepare('SELECT * FROM searches WHERE id = ?').get(lastInsertRowid));
+    res.status(201).json(outSearch(db.prepare('SELECT * FROM searches WHERE id = ?').get(lastInsertRowid)));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -93,11 +97,11 @@ app.put('/api/searches/:id', (req, res) => {
       id: Number(req.params.id),
     });
     // Filtros mudaram: busca de novo para trazer o que agora entra na faixa.
-    // O filtro de móveis só muda o que é exibido: não precisa buscar de novo.
-    if (cols.some((c) => !['name', 'enabled', 'furniture'].includes(c))) {
+    // As características só mudam o que é exibido: não precisa buscar de novo.
+    if (cols.some((c) => !['name', 'enabled', 'required_features'].includes(c))) {
       runSearch(Number(req.params.id), 'edited').catch(console.error);
     }
-    res.json(db.prepare('SELECT * FROM searches WHERE id = ?').get(req.params.id));
+    res.json(outSearch(db.prepare('SELECT * FROM searches WHERE id = ?').get(req.params.id)));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -177,7 +181,7 @@ app.patch('/api/listings/:id', (req, res) => {
   res.json(db.prepare('SELECT * FROM listings WHERE id = ?').get(req.params.id));
 });
 
-app.get('/api/features', (req, res) => res.json(FEATURES));
+app.get('/api/features', (req, res) => res.json({ groups: FEATURE_GROUPS, features: FEATURES }));
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 

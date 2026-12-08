@@ -43,13 +43,35 @@ function annualIptu(pricing) {
   return looksAnnual ? v : v * 12;
 }
 
-// amenities do VivaReal -> etiquetas de FEATURES (db.js). Poucos anunciantes preenchem.
+// amenities do VivaReal -> características de FEATURES (db.js). Cada anunciante
+// preenche o que quer: a ausência não quer dizer que o imóvel não tem.
 const AMENITY_FEATURES = {
   KITCHEN_CABINETS: 'armarios_cozinha',
   BUILTIN_WARDROBE: 'armarios_quarto',
+  CLOSET: 'armarios_quarto',
   FURNISHED: 'mobiliado',
+  AIR_CONDITIONING: 'ar_condicionado',
+  BALCONY: 'varanda',
+  GOURMET_BALCONY: ['varanda', 'varanda_gourmet'],
+  BARBECUE_BALCONY: ['varanda', 'varanda_gourmet'],
+  INTEGRATED_ENVIRONMENTS: 'cozinha_americana',
+  SERVICE_AREA: 'area_servico',
+  PETS_ALLOWED: 'aceita_pets',
+  POOL: 'piscina',
+  ADULT_POOL: 'piscina',
+  CHILDRENS_POOL: 'piscina',
+  GYM: 'academia',
+  FITNESS_ROOM: 'academia',
+  ELEVATOR: 'elevador',
+  BARBECUE_GRILL: 'churrasqueira',
+  GOURMET_SPACE: 'espaco_gourmet',
+  PARTY_HALL: 'salao_festas',
+  PLAYGROUND: 'playground',
+  SPORTS_COURT: 'quadra',
+  LAUNDRY: 'lavanderia',
+  CONCIERGE_24H: 'portaria_24h',
 };
-const features = (amenities = []) => [...new Set(amenities.map((a) => AMENITY_FEATURES[a]).filter(Boolean))];
+const features = (amenities = []) => [...new Set(amenities.flatMap((a) => AMENITY_FEATURES[a] ?? []))];
 
 function toListing(item, business) {
   const l = item.listing;

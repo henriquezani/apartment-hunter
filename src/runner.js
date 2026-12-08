@@ -63,7 +63,7 @@ function dedupe(searchId) {
   }
 }
 
-const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms', 'use_total', 'furniture'];
+const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms', 'use_total', 'required_features'];
 
 export async function runSearch(searchId, trigger = 'manual') {
   if (running.has(searchId)) {
@@ -78,6 +78,7 @@ export async function runSearch(searchId, trigger = 'manual') {
   const t0 = Date.now();
   const startedAt = new Date(t0).toISOString().replace('T', ' ').slice(0, 19);
   const filters = Object.fromEntries(FILTER_FIELDS.map((f) => [f, cfg[f]]));
+  filters.required_features = JSON.parse(cfg.required_features || '[]');
   const runId = Number(
     db
       .prepare('INSERT INTO runs (search_id, trigger, started_at, filters) VALUES (?, ?, ?, ?)')

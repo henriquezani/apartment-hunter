@@ -19,20 +19,46 @@ const FIELDS = [
   'amenities', 'installations', 'isFurnished',
 ];
 
-// amenities/installations do QuintoAndar -> etiquetas de FEATURES (db.js). Vêm bem
-// preenchidas nos imóveis do próprio QuintoAndar (vistoria) e quase nunca nos classificados.
+// amenities (do apartamento) e installations (do condomínio) do QuintoAndar ->
+// características de FEATURES (db.js). Vêm bem preenchidas nos imóveis do próprio
+// QuintoAndar (vistoria) e quase nunca nos classificados. Não há campo de elevador
+// nem de portaria.
 const AMENITY_FEATURES = {
   ARMARIOS_NA_COZINHA: 'armarios_cozinha',
   ARMARIOS_EMBUTIDOS_NO_QUARTO: 'armarios_quarto',
   CLOSET: 'armarios_quarto',
   ARMARIOS_NOS_BANHEIROS: 'armarios_banheiro',
+  FOGAO_INCLUSO: 'eletrodomesticos',
+  GELADEIRA_INCLUSO: 'eletrodomesticos',
+  MAQUINA_DE_LAVAR: 'eletrodomesticos',
+  MICROONDAS: 'eletrodomesticos',
+  AR_CONDICIONADO: 'ar_condicionado',
+  VARANDA: 'varanda',
+  VARANDA_GOURMET: ['varanda', 'varanda_gourmet'],
+  CHURRASQUEIRA: 'varanda_gourmet', // em amenities: churrasqueira no próprio apartamento
+  COZINHA_AMERICANA: 'cozinha_americana',
+  AREA_DE_SERVICO: 'area_servico',
+  PODE_TER_ANIMAIS_DE_ESTIMACAO: 'aceita_pets',
+};
+const INSTALLATION_FEATURES = {
+  PISCINA: 'piscina',
+  ACADEMIA: 'academia',
+  CHURRASQUEIRA: 'churrasqueira',
+  ESPACO_GOURMET_NA_AREA_COMUM: 'espaco_gourmet',
+  SALAO_DE_FESTAS: 'salao_festas',
+  PLAYGROUND: 'playground',
+  QUADRA_ESPORTIVA: 'quadra',
+  LAVANDERIA_NO_PREDIO: 'lavanderia',
 };
 
 function features(s) {
-  const tags = [...(s.amenities || []), ...(s.installations || [])].map((a) => AMENITY_FEATURES[a]);
+  const tags = [
+    ...(s.amenities || []).flatMap((a) => AMENITY_FEATURES[a] ?? []),
+    ...(s.installations || []).flatMap((a) => INSTALLATION_FEATURES[a] ?? []),
+  ];
   const furnished = Array.isArray(s.isFurnished) ? s.isFurnished[0] : s.isFurnished;
   if (furnished === true) tags.push('mobiliado');
-  return [...new Set(tags.filter(Boolean))];
+  return [...new Set(tags)];
 }
 
 const HOUSE_TYPES = { APARTMENT: ['Apartamento'], HOME: ['Casa', 'CasaCondominio'], ANY: [] };

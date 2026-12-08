@@ -7,20 +7,33 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'apartments.db'));
 
-// Etiquetas de móveis que os providers devolvem em `features`, a partir dos campos
-// dos portais (VivaReal: amenities; QuintoAndar: amenities/installations/isFurnished).
+// Características que os providers devolvem em `features`, normalizadas a partir dos
+// campos dos portais (VivaReal: amenities; QuintoAndar: amenities, installations e
+// isFurnished). Só entram as que fazem sentido filtrar; o mapeamento fica em cada provider.
+// O formulário de configuração mostra uma caixa por item, agrupadas por `group`.
+export const FEATURE_GROUPS = ['Móveis e eletros', 'Apartamento', 'Condomínio'];
 export const FEATURES = {
-  armarios_cozinha: 'Armários na cozinha',
-  armarios_quarto: 'Armários no quarto',
-  armarios_banheiro: 'Armários no banheiro',
-  mobiliado: 'Mobiliado',
-};
-
-// Filtro de móveis da configuração -> etiquetas aceitas (basta uma).
-export const FURNITURE_FILTERS = {
-  cabinets: ['armarios_cozinha', 'armarios_quarto', 'armarios_banheiro'],
-  kitchen: ['armarios_cozinha'],
-  furnished: ['mobiliado'],
+  armarios_cozinha: { label: 'Armários na cozinha', group: 'Móveis e eletros' },
+  armarios_quarto: { label: 'Armários no quarto / closet', group: 'Móveis e eletros' },
+  armarios_banheiro: { label: 'Armários no banheiro', group: 'Móveis e eletros' },
+  mobiliado: { label: 'Mobiliado', group: 'Móveis e eletros' },
+  eletrodomesticos: { label: 'Eletrodomésticos inclusos', group: 'Móveis e eletros' },
+  ar_condicionado: { label: 'Ar-condicionado', group: 'Apartamento' },
+  varanda: { label: 'Varanda', group: 'Apartamento' },
+  varanda_gourmet: { label: 'Varanda gourmet / churrasqueira', group: 'Apartamento' },
+  cozinha_americana: { label: 'Cozinha americana', group: 'Apartamento' },
+  area_servico: { label: 'Área de serviço', group: 'Apartamento' },
+  aceita_pets: { label: 'Aceita pets', group: 'Apartamento' },
+  piscina: { label: 'Piscina', group: 'Condomínio' },
+  academia: { label: 'Academia', group: 'Condomínio' },
+  elevador: { label: 'Elevador', group: 'Condomínio' },
+  churrasqueira: { label: 'Churrasqueira', group: 'Condomínio' },
+  espaco_gourmet: { label: 'Espaço gourmet', group: 'Condomínio' },
+  salao_festas: { label: 'Salão de festas', group: 'Condomínio' },
+  playground: { label: 'Playground', group: 'Condomínio' },
+  quadra: { label: 'Quadra esportiva', group: 'Condomínio' },
+  lavanderia: { label: 'Lavanderia', group: 'Condomínio' },
+  portaria_24h: { label: 'Portaria 24h', group: 'Condomínio' },
 };
 
 // Etiquetas de um anúncio somadas às das cópias escondidas dele em outros portais
@@ -117,9 +130,18 @@ if (!hasColumn('listings', 'features')) {
   // JSON com etiquetas normalizadas que o portal informa (ver FEATURES abaixo).
   db.exec('ALTER TABLE listings ADD COLUMN features TEXT');
 }
-if (!hasColumn('searches', 'furniture')) {
-  // Filtro de móveis: NULL (qualquer) | cabinets | kitchen | furnished.
-  db.exec('ALTER TABLE searches ADD COLUMN furniture TEXT');
+if (!hasColumn('searches', 'required_features')) {
+  // JSON com as características (chaves de FEATURES) que o anúncio precisa ter TODAS.
+  db.exec('ALTER TABLE searches ADD COLUMN required_features TEXT');
+}
+if (hasColumn('searches', 'furniture')) {
+  // Substituída por required_features (versão de um campo só, de 08/12/2026).
+  db.exec(`UPDATE searches SET required_features = CASE furniture
+             WHEN 'kitchen' THEN '["armarios_cozinha"]'
+             WHEN 'cabinets' THEN '["armarios_cozinha"]'
+             WHEN 'furnished' THEN '["mobiliado"]' END
+           WHERE furniture IS NOT NULL AND required_features IS NULL`);
+  db.exec('ALTER TABLE searches DROP COLUMN furniture');
 }
 if (!hasColumn('listings', 'duplicate_of')) {
   // Id do anúncio (de outra fonte) do qual este é cópia; cópias ficam fora das listas.

@@ -85,14 +85,10 @@
         </label>
         <label>Quartos (mín.) <input name="min_bedrooms" type="number" min="0" max="10" /></label>
       </div>
-      <label>Móveis (conforme o portal informa)
-        <select name="furniture">
-          <option value="">Qualquer</option>
-          <option value="cabinets">Com armários (cozinha, quarto ou banheiro)</option>
-          <option value="kitchen">Com armários na cozinha</option>
-          <option value="furnished">Mobiliado</option>
-        </select>
-      </label>
+      <fieldset class="features-box">
+        <legend>Características <small>(o anúncio precisa ter todas as marcadas; vale só o que o portal informa)</small></legend>
+        <div id="feature-checks"></div>
+      </fieldset>
       <menu>
         <button type="button" id="dlg-cancel">Cancelar</button>
         <button type="submit" class="primary">Salvar</button>
