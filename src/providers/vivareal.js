@@ -31,6 +31,18 @@ function imageUrl(medias = []) {
     .replace('{description}', 'foto');
 }
 
+// Apesar do nome, `yearlyIptu` quase sempre vem com o valor MENSAL (mediana ~R$ 55
+// para aluguéis de ~R$ 1.500, batendo com o IPTU mensal do QuintoAndar para os
+// mesmos imóveis). Alguns anunciantes digitam o anual: se passar de 25% do aluguel,
+// assume que já é anual. A tabela guarda sempre o anual.
+function annualIptu(pricing) {
+  const v = Number(pricing.yearlyIptu);
+  if (!v) return null;
+  const price = Number(pricing.price);
+  const looksAnnual = pricing.businessType === 'RENTAL' && price > 0 && v > price * 0.25;
+  return looksAnnual ? v : v * 12;
+}
+
 function toListing(item, business) {
   const l = item.listing;
   const pricing = (l.pricingInfos || []).find((p) => p.businessType === business) || {};
@@ -43,7 +55,7 @@ function toListing(item, business) {
     image: imageUrl(item.medias),
     price: pricing.price ? Number(pricing.price) : null,
     condo_fee: pricing.monthlyCondoFee ? Number(pricing.monthlyCondoFee) : null,
-    iptu: pricing.yearlyIptu ? Number(pricing.yearlyIptu) : null,
+    iptu: annualIptu(pricing),
     area: l.usableAreas?.[0] ? Number(l.usableAreas[0]) : null,
     bedrooms: l.bedrooms?.[0] ?? null,
     bathrooms: l.bathrooms?.[0] ?? null,

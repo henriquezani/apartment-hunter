@@ -91,3 +91,7 @@ if (!hasColumn('searches', 'use_total')) {
   // 1 = a faixa de preço vale para aluguel + condomínio + IPTU mensal.
   db.exec('ALTER TABLE searches ADD COLUMN use_total INTEGER NOT NULL DEFAULT 0');
 }
+if (!hasColumn('listings', 'duplicate_of')) {
+  // Id do anúncio (de outra fonte) do qual este é cópia; cópias ficam fora das listas.
+  db.exec('ALTER TABLE listings ADD COLUMN duplicate_of INTEGER');
+}

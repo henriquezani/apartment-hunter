@@ -37,7 +37,8 @@ function parseSearch(body) {
 // Anúncios que respeitam os filtros ATUAIS da configuração (que pode ter sido
 // editada depois que os anúncios foram salvos).
 const matchesSearch = (l, s) => `
-  (${s}.min_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} >= ${s}.min_price)
+  ${l}.duplicate_of IS NULL
+  AND (${s}.min_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} >= ${s}.min_price)
   AND (${s}.max_price IS NULL OR ${l}.price IS NULL OR ${effectivePriceExpr(l, s)} <= ${s}.max_price)
   AND (${s}.min_bedrooms IS NULL OR COALESCE(${l}.bedrooms, 0) >= ${s}.min_bedrooms)`;
 

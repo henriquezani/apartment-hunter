@@ -17,6 +17,52 @@ const upsert = db.prepare(`
     last_seen = datetime('now'), active = 1
 `);
 
+// O mesmo imóvel anunciado em mais de um portal. Precisa ter o mesmo preço e quartos,
+// área com até 3 m² de diferença (cada portal mede de um jeito) e mais uma confirmação:
+// mesmo condomínio, mesmo IPTU ou mesmo bairro (e condomínio diferente desfaz o par). Só preço + área dá falso positivo
+// (apartamentos-padrão de 2 quartos e 50 m² se repetem em bairros diferentes).
+// A cópia aponta para o anúncio ativo da fonte de maior prioridade (ordem de `providers`).
+const rank = Object.fromEntries(Object.keys(providers).map((name, i) => [name, i]));
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const near = (a, b, tol) => a != null && b != null && Math.abs(a - b) <= tol;
+
+function isSameProperty(a, b) {
+  if (a.price == null || a.price !== b.price || a.bedrooms !== b.bedrooms) return false;
+  if (!near(a.area, b.area, 3)) return false;
+  // Condomínio informado nos dois e diferente: são unidades diferentes.
+  if (a.condo_fee != null && b.condo_fee != null && !near(a.condo_fee, b.condo_fee, 5)) return false;
+  return (
+    near(a.condo_fee, b.condo_fee, 5) ||
+    near(a.iptu, b.iptu, 24) || // anual: R$ 2/mês de tolerância
+    (a.neighborhood && norm(a.neighborhood) === norm(b.neighborhood))
+  );
+}
+
+const selectForDedupe = db.prepare(
+  `SELECT id, source, active, price, bedrooms, area, condo_fee, iptu, neighborhood, duplicate_of
+   FROM listings WHERE search_id = ?`
+);
+const setDuplicate = db.prepare('UPDATE listings SET duplicate_of = ? WHERE id = ?');
+
+function dedupe(searchId) {
+  const rows = selectForDedupe.all(searchId);
+  const r = (l) => rank[l.source] ?? 999;
+  db.exec('BEGIN');
+  try {
+    for (const l of rows) {
+      const original = rows
+        .filter((o) => o.active && r(o) < r(l) && isSameProperty(o, l))
+        .sort((x, y) => Math.abs(x.area - l.area) - Math.abs(y.area - l.area) || x.id - y.id)[0];
+      const dup = original?.id ?? null;
+      if (dup !== l.duplicate_of) setDuplicate.run(dup, l.id);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 const FILTER_FIELDS = ['city', 'state', 'business', 'property_type', 'min_price', 'max_price', 'min_bedrooms', 'use_total'];
 
 export async function runSearch(searchId, trigger = 'manual') {
@@ -47,8 +93,10 @@ export async function runSearch(searchId, trigger = 'manual') {
       try {
         const items = await provider.search(cfg);
         db.exec('BEGIN');
-        for (const { _unitTypes, ...item } of items) {
-          upsert.run({ search_id: searchId, ...item });
+        for (const item of items) {
+          // Campos com "_" são auxiliares do provider e não vão para o banco.
+          const row = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
+          upsert.run({ search_id: searchId, ...row });
         }
         db.exec('COMMIT');
         found += items.length;
@@ -69,8 +117,9 @@ export async function runSearch(searchId, trigger = 'manual') {
       }
     }
 
+    dedupe(searchId);
     const newCount = db
-      .prepare('SELECT COUNT(*) AS n FROM listings WHERE search_id = ? AND first_seen >= ?')
+      .prepare('SELECT COUNT(*) AS n FROM listings WHERE search_id = ? AND first_seen >= ? AND duplicate_of IS NULL')
       .get(searchId, startedAt).n;
     const status = !errors.length ? 'success' : okProviders ? 'partial' : 'error';
     const error = errors.length ? errors.join(' | ') : null;

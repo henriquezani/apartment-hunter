@@ -2,6 +2,7 @@ const $ = (s) => document.querySelector(s);
 const brl = (v) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('pt-BR') : 'nunca');
+const SOURCES = { vivareal: 'VivaReal', quintoandar: 'QuintoAndar' };
 const TYPES = { APARTMENT: 'Apartamento', HOME: 'Casa', ANY: 'Qualquer tipo' };
 
 const state = { searches: [], selected: null, filter: 'active', sort: 'newest', editing: null };
@@ -141,7 +142,7 @@ function card(l) {
       <div class="specs">📍 ${esc(l.neighborhood || l.address)}</div>
     </div>
     <div class="foot">
-      <span>${esc(l.source)} · ${fmtDate(l.first_seen)}</span>
+      <span>${SOURCES[l.source] || esc(l.source)} · ${fmtDate(l.first_seen)}</span>
       <span>
         <button data-act="favorite" class="${l.favorite ? 'fav-on' : ''}" title="Favoritar">${l.favorite ? '★' : '☆'}</button>
         <button data-act="seen" title="${l.seen ? 'Marcar como novo' : 'Marcar como visto'}">${l.seen ? '●' : '✓'}</button>
