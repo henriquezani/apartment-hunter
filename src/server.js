@@ -34,10 +34,19 @@ function parseSearch(body) {
   return s;
 }
 
+// Anúncios que respeitam os filtros ATUAIS da configuração (que pode ter sido
+// editada depois que os anúncios foram salvos).
+const matchesSearch = (l, s) => `
+  (${s}.min_price IS NULL OR ${l}.price IS NULL OR ${l}.price >= ${s}.min_price)
+  AND (${s}.max_price IS NULL OR ${l}.price IS NULL OR ${l}.price <= ${s}.max_price)
+  AND (${s}.min_bedrooms IS NULL OR COALESCE(${l}.bedrooms, 0) >= ${s}.min_bedrooms)`;
+
 const searchWithStats = `
   SELECT s.*,
-    (SELECT COUNT(*) FROM listings l WHERE l.search_id = s.id AND l.active = 1 AND l.hidden = 0) AS total,
-    (SELECT COUNT(*) FROM listings l WHERE l.search_id = s.id AND l.active = 1 AND l.hidden = 0 AND l.seen = 0) AS unseen
+    (SELECT COUNT(*) FROM listings l WHERE l.search_id = s.id AND l.active = 1 AND l.hidden = 0
+       AND ${matchesSearch('l', 's')}) AS total,
+    (SELECT COUNT(*) FROM listings l WHERE l.search_id = s.id AND l.active = 1 AND l.hidden = 0 AND l.seen = 0
+       AND ${matchesSearch('l', 's')}) AS unseen
   FROM searches s`;
 
 const withRunning = (s) => s && { ...s, running: isRunning(s.id) };
@@ -76,6 +85,10 @@ app.put('/api/searches/:id', (req, res) => {
       ...s,
       id: Number(req.params.id),
     });
+    // Filtros mudaram: busca de novo para trazer o que agora entra na faixa.
+    if (cols.some((c) => c !== 'name' && c !== 'enabled')) {
+      runSearch(Number(req.params.id)).catch(console.error);
+    }
     res.json(db.prepare('SELECT * FROM searches WHERE id = ?').get(req.params.id));
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -109,7 +122,7 @@ const SORTS = {
 };
 
 app.get('/api/searches/:id/listings', (req, res) => {
-  const where = ['search_id = :id'];
+  const where = ['l.search_id = :id', matchesSearch('l', 's')];
   const { filter = 'active', sort = 'newest' } = req.query;
   if (filter === 'active') where.push('active = 1 AND hidden = 0');
   if (filter === 'unseen') where.push('active = 1 AND hidden = 0 AND seen = 0');
@@ -117,7 +130,10 @@ app.get('/api/searches/:id/listings', (req, res) => {
   if (filter === 'hidden') where.push('hidden = 1');
   if (filter === 'inactive') where.push('active = 0');
   const rows = db
-    .prepare(`SELECT * FROM listings WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort] || SORTS.newest}`)
+    .prepare(
+      `SELECT l.* FROM listings l JOIN searches s ON s.id = l.search_id
+       WHERE ${where.join(' AND ')} ORDER BY l.${SORTS[sort] || SORTS.newest}`
+    )
     .all({ id: Number(req.params.id) });
   res.json(rows);
 });
