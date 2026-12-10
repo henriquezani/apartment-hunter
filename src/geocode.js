@@ -119,8 +119,15 @@ async function resolve(l) {
 const selectPending = db.prepare(`
   SELECT l.id, l.zip_code, l.portal_lat, l.portal_lon, l.portal_exact, s.city, s.state
   FROM listings l JOIN searches s ON s.id = l.search_id
-  WHERE l.active = 1 AND l.geo_precision IS NULL`);
-const saveLocation = db.prepare('UPDATE listings SET lat = ?, lon = ?, geo_precision = ? WHERE id = ?');
+  WHERE l.active = 1 AND (l.geo_precision IS NULL
+    -- 'none' com dado de localização: resolvido antes de o dado chegar; tenta de novo (o cache evita rede).
+    OR (l.geo_precision = 'none' AND (l.zip_code IS NOT NULL OR l.portal_lat IS NOT NULL)))`);
+// Só grava se a localização do anúncio não mudou enquanto era resolvida (uma busca pode
+// ter atualizado o anúncio no meio); se mudou, a próxima volta do laço resolve de novo.
+const saveLocation = db.prepare(`
+  UPDATE listings SET lat = :lat, lon = :lon, geo_precision = :precision
+  WHERE id = :id AND zip_code IS :zip_code AND portal_lat IS :portal_lat
+    AND portal_lon IS :portal_lon AND portal_exact IS :portal_exact`);
 
 let running = null;
 let again = false;
@@ -141,8 +148,11 @@ export function geocodePending() {
       for (const l of pending) {
         try {
           const r = await resolve(l);
-          saveLocation.run(r.lat, r.lon, r.precision, l.id);
-          count[r.precision]++;
+          const { changes } = saveLocation.run({
+            ...r, id: l.id, zip_code: l.zip_code, portal_lat: l.portal_lat, portal_lon: l.portal_lon, portal_exact: l.portal_exact,
+          });
+          if (changes) count[r.precision]++;
+          else again = true;
         } catch (err) {
           count.failed++; // fica NULL e tenta de novo na próxima rodada
           console.error(`[geocode] anúncio ${l.id}: ${err.message}`);
