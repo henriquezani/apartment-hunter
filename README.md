@@ -7,7 +7,8 @@ Automatiza a procura de apartamentos. Você cria **configurações de busca** (c
 - Cada configuração é independente: ex. *"Americana, R$ 1.500 – 2.000 no total"*, *"Campinas, até R$ 2.500, 2+ quartos, com piscina"*.
 - A cada `INTERVAL_MINUTES` (padrão 60) todas as configurações ativas são buscadas. Ao criar ou editar os filtros de uma configuração, a busca roda na hora.
 - Anúncios novos aparecem com o selo **NOVO** e um contador na barra lateral. Abrir o anúncio marca como visto.
-- Dá para favoritar, ocultar e ver os anúncios que saíram do ar.
+- Dá para favoritar, ocultar e ver os anúncios que saíram do ar. Um anúncio só conta como "saiu" depois de faltar em duas execuções seguidas da sua fonte; se a fonte falhou ou a busca bateu no limite de resultados, nada é marcado como removido.
+- Falhas passageiras de rede (DNS, conexão, HTTP 429/5xx) são tentadas de novo até 3 vezes antes de a fonte contar como erro.
 - A aba **🕑 Histórico** lista cada execução: quando rodou, origem (agendada, manual, criação, edição, início do servidor), duração, status (sucesso, parcial, erro), anúncios encontrados, novos e que saíram, e os filtros usados.
 - Dados ficam em SQLite (`data/apartments.db`, volume `apartment-data` no Docker). Colunas novas são criadas sozinhas ao subir uma versão nova.
 
@@ -28,7 +29,7 @@ O formulário tem caixas de seleção agrupadas em **Móveis e eletros** (armár
 
 | Fonte | Como | Observações |
 | --- | --- | --- |
-| VivaReal | API do site (`glue-api.vivareal.com`), usando [`impit`](https://github.com/apify/impit) para passar pelo Cloudflare | O ZAP Imóveis usa a mesma base de anúncios, por isso não é uma fonte separada. O campo `yearlyIptu` vem quase sempre com o valor **mensal**; é tratado como mensal, salvo quando passa de 25% do aluguel. |
+| VivaReal | API do site (`glue-api.vivareal.com`), usando [`impit`](https://github.com/apify/impit) para passar pelo Cloudflare | O ZAP Imóveis usa a mesma base de anúncios, por isso não é uma fonte separada. O tipo de imóvel é filtrado na API (precisa de `unitTypes`, `unitTypesV3`, `usageTypes` e `unitSubTypes` juntos). A paginação perde alguns anúncios dependendo da ordem, então a busca roda na ordem padrão e por preço e junta as duas. O campo `yearlyIptu` vem quase sempre com o valor **mensal**; é tratado como mensal, salvo quando passa de 25% do aluguel. |
 | QuintoAndar | API de busca do site (`house-listing-search/v3`) | Traz os imóveis do próprio QuintoAndar e os classificados (estoque do Imovelweb). Filtra cidades vizinhas que a API devolve junto. |
 
 **Anúncios repetidos:** o mesmo imóvel em mais de um portal aparece uma vez só. Conta como repetido quando tem o mesmo preço e quartos, área com até 3 m² de diferença e mais uma confirmação (mesmo condomínio, mesmo IPTU ou mesmo bairro); condomínio diferente nos dois desfaz o par. A cópia fica com `duplicate_of` apontando para o anúncio da fonte de maior prioridade (a ordem em `src/providers/index.js`) e some das listas e contadores, mas as características dela continuam valendo para o anúncio principal.

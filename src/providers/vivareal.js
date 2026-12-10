@@ -5,6 +5,7 @@
 // A API fica atrás do Cloudflare, que bloqueia o fetch do Node pela impressão
 // digital TLS/HTTP2. O `impit` reproduz a assinatura de um Chrome real.
 import { Impit } from 'impit';
+import { fetchWithRetry } from './http.js';
 
 const BASE_URL = 'https://glue-api.vivareal.com/v2/listings';
 const SITE = 'https://www.vivareal.com.br';
@@ -19,6 +20,13 @@ const HEADERS = {
 };
 
 const client = new Impit({ browser: 'chrome' });
+
+// O tipo só é filtrado pela API com os quatro parâmetros juntos (como o site manda);
+// `unitTypes` sozinho é ignorado e a busca traz comercial, terreno etc.
+const TYPE_PARAMS = {
+  APARTMENT: { unitTypes: 'APARTMENT', unitTypesV3: 'APARTMENT', usageTypes: 'RESIDENTIAL', unitSubTypes: 'UnitSubType_NONE,DUPLEX,TRIPLEX' },
+  HOME: { unitTypes: 'HOME', unitTypesV3: 'HOME', usageTypes: 'RESIDENTIAL', unitSubTypes: 'UnitSubType_NONE,SINGLE_STOREY_HOUSE,VILLAGE_HOUSE,KITNET' },
+};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -100,41 +108,55 @@ function toListing(item, business) {
 // Mesmo cálculo de totalExpr (db.js) e do card no front.
 const monthlyTotal = (r) => (r.price || 0) + (r.condo_fee || 0) + Math.round((r.iptu || 0) / 12);
 
+// A API devolve menos itens que o `size` em várias páginas, e quais ficam de fora
+// depende da ordenação: na ordem padrão uns 4% dos anúncios nunca aparecem, sempre os
+// mesmos. Buscar também ordenado por preço e juntar recupera quase todos.
+const SORTS = [null, 'pricingInfos.price ASC'];
+
 export async function search(cfg) {
-  const results = [];
-  for (let from = 0; from < MAX_RESULTS; from += PAGE_SIZE) {
-    const params = new URLSearchParams({
-      addressCity: cfg.city,
-      addressState: cfg.state,
-      addressCountry: 'Brasil',
-      business: cfg.business,
-      listingType: 'USED',
-      categoryPage: 'RESULT',
-      size: String(PAGE_SIZE),
-      from: String(from),
-    });
-    // Com use_total o aluguel sozinho pode ficar abaixo do mínimo e o total não:
-    // o mínimo é aplicado só aqui. O máximo continua valendo na API (aluguel <= total).
-    if (cfg.min_price && !cfg.use_total) params.set('priceMin', String(cfg.min_price));
-    if (cfg.max_price) params.set('priceMax', String(cfg.max_price));
-    if (cfg.property_type !== 'ANY') params.set('unitTypes', cfg.property_type);
+  const byId = new Map();
+  let truncated = false;
+  for (const sort of SORTS) {
+    for (let from = 0; from < MAX_RESULTS; from += PAGE_SIZE) {
+      const params = new URLSearchParams({
+        addressCity: cfg.city,
+        addressState: cfg.state,
+        addressCountry: 'Brasil',
+        business: cfg.business,
+        listingType: 'USED',
+        categoryPage: 'RESULT',
+        size: String(PAGE_SIZE),
+        from: String(from),
+      });
+      // Com use_total o aluguel sozinho pode ficar abaixo do mínimo e o total não:
+      // o mínimo é aplicado só aqui. O máximo continua valendo na API (aluguel <= total).
+      if (cfg.min_price && !cfg.use_total) params.set('priceMin', String(cfg.min_price));
+      if (cfg.max_price) params.set('priceMax', String(cfg.max_price));
+      for (const [k, v] of Object.entries(TYPE_PARAMS[cfg.property_type] || {})) params.set(k, v);
+      if (sort) params.set('sort', sort);
 
-    const res = await client.fetch(`${BASE_URL}?${params}`, { headers: HEADERS });
-    if (!res.ok) {
-      const body = (await res.text()).slice(0, 200);
-      throw new Error(`VivaReal respondeu HTTP ${res.status}: ${body}`);
+      const res = await fetchWithRetry(client, `${BASE_URL}?${params}`, { headers: HEADERS });
+      if (!res.ok) {
+        const body = (await res.text()).slice(0, 200);
+        throw new Error(`VivaReal respondeu HTTP ${res.status}: ${body}`);
+      }
+      const data = await res.json();
+      const page = data?.search?.result?.listings || [];
+      for (const item of page) {
+        const listing = toListing(item, cfg.business);
+        byId.set(listing.external_id, listing);
+      }
+
+      const total = data?.search?.totalCount ?? 0;
+      // A API às vezes devolve menos itens que o size, então o fim é pelo totalCount.
+      if (page.length === 0 || from + PAGE_SIZE >= total) break;
+      if (from + PAGE_SIZE >= MAX_RESULTS) truncated = true;
+      await sleep(800); // não martelar a API
     }
-    const data = await res.json();
-    const page = data?.search?.result?.listings || [];
-    results.push(...page.map((i) => toListing(i, cfg.business)));
-
-    const total = data?.search?.totalCount ?? 0;
-    // A API às vezes devolve menos itens que o size, então o fim é pelo totalCount.
-    if (page.length === 0 || from + PAGE_SIZE >= total) break;
-    await sleep(800); // não martelar a API
   }
 
-  return results.filter((r) => {
+  const results = [...byId.values()];
+  const filtered = results.filter((r) => {
     if (cfg.property_type !== 'ANY' && !r._unitTypes.includes(cfg.property_type)) return false;
     if (cfg.min_bedrooms && (r.bedrooms ?? 0) < cfg.min_bedrooms) return false;
     if (r.price == null) return true;
@@ -143,4 +165,7 @@ export async function search(cfg) {
     if (cfg.max_price && price > cfg.max_price) return false;
     return true;
   });
+  // Busca cortada no limite: o que não veio pode só ter ficado de fora (ver runner).
+  filtered.truncated = truncated;
+  return filtered;
 }

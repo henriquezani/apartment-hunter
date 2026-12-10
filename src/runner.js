@@ -1,6 +1,11 @@
 import { db } from './db.js';
 import { providers } from './providers/index.js';
 
+// A paginação dos portais perde alguns itens a cada busca (uns 2% no VivaReal), e
+// itens diferentes a cada vez: um anúncio só saiu do ar depois de faltar estas
+// execuções seguidas.
+const MISSES_TO_REMOVE = 2;
+
 const running = new Set();
 const pending = new Map(); // searchId -> trigger de pedidos que chegaram durante uma execução
 
@@ -14,7 +19,7 @@ const upsert = db.prepare(`
     condo_fee = excluded.condo_fee, iptu = excluded.iptu, area = excluded.area,
     bedrooms = excluded.bedrooms, bathrooms = excluded.bathrooms, parking = excluded.parking,
     neighborhood = excluded.neighborhood, address = excluded.address, features = excluded.features,
-    last_seen = datetime('now'), active = 1
+    last_seen = datetime('now'), active = 1, misses = 0
 `);
 
 // O mesmo imóvel anunciado em mais de um portal. Precisa ter o mesmo preço e quartos,
@@ -102,14 +107,23 @@ export async function runSearch(searchId, trigger = 'manual') {
         db.exec('COMMIT');
         found += items.length;
         okProviders++;
-        // Anúncios desta fonte que não apareceram nesta rodada saíram do ar.
+        if (items.truncated) {
+          // Só veio o começo da lista: quem ficou de fora não necessariamente saiu do ar.
+          console.warn(`[search ${searchId}] ${name}: busca cortada no limite de resultados, nada marcado como removido`);
+          continue;
+        }
+        // Anúncios desta fonte que não apareceram nesta rodada.
+        db.prepare(
+          `UPDATE listings SET misses = misses + 1
+           WHERE search_id = ? AND source = ? AND active = 1 AND last_seen < ?`
+        ).run(searchId, name, startedAt);
         removed += Number(
           db
             .prepare(
               `UPDATE listings SET active = 0
-               WHERE search_id = ? AND source = ? AND active = 1 AND last_seen < ?`
+               WHERE search_id = ? AND source = ? AND active = 1 AND last_seen < ? AND misses >= ?`
             )
-            .run(searchId, name, startedAt).changes
+            .run(searchId, name, startedAt, MISSES_TO_REMOVE).changes
         );
       } catch (err) {
         try { db.exec('ROLLBACK'); } catch {}

@@ -5,6 +5,7 @@
 //     parte também estão no VivaReal; os repetidos são marcados pelo runner (dedupe).
 // Cidade, tipo e teto de aluguel vão para a API; o resto é filtrado aqui.
 import { Impit } from 'impit';
+import { fetchWithRetry } from './http.js';
 
 const API_URL = 'https://apigw.prod.quintoandar.com.br/house-listing-search/v3/search/list';
 const SITE = 'https://www.quintoandar.com.br';
@@ -136,6 +137,7 @@ export async function search(cfg) {
   if (cfg.min_price && !cfg.use_total) range.min = cfg.min_price;
 
   const results = [];
+  let truncated = false;
   for (let offset = 0; offset < MAX_RESULTS; offset += PAGE_SIZE) {
     const body = {
       context: { mapShowing: false, listShowing: true, numPhotos: 1, isSSR: false },
@@ -170,7 +172,7 @@ export async function search(cfg) {
       locationDescriptions: [{ description: slug }],
       topics: [],
     };
-    const res = await client.fetch(API_URL, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
+    const res = await fetchWithRetry(client, API_URL, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
     if (!res.ok) {
       const text = (await res.text()).slice(0, 200);
       throw new Error(`QuintoAndar respondeu HTTP ${res.status}: ${text}`);
@@ -185,11 +187,12 @@ export async function search(cfg) {
 
     const total = data?.hits?.total?.value ?? 0;
     if (hits.length === 0 || offset + PAGE_SIZE >= total) break;
+    if (offset + PAGE_SIZE >= MAX_RESULTS) truncated = true;
     await sleep(600); // não martelar a API
   }
 
   const seen = new Set();
-  return results.filter((r) => {
+  const filtered = results.filter((r) => {
     if (seen.has(r.external_id)) return false; // a paginação às vezes repete itens
     seen.add(r.external_id);
     // A busca por cidade também traz vizinhas (ex.: Santa Bárbara d'Oeste em Americana).
@@ -203,4 +206,7 @@ export async function search(cfg) {
     if (cfg.max_price && price > cfg.max_price) return false;
     return true;
   });
+  // Busca cortada no limite: o que não veio pode só ter ficado de fora (ver runner).
+  filtered.truncated = truncated;
+  return filtered;
 }

@@ -134,6 +134,10 @@ if (!hasColumn('searches', 'required_features')) {
   // JSON com as características (chaves de FEATURES) que o anúncio precisa ter TODAS.
   db.exec('ALTER TABLE searches ADD COLUMN required_features TEXT');
 }
+if (!hasColumn('listings', 'misses')) {
+  // Execuções seguidas em que o anúncio não veio da sua fonte (ver runner).
+  db.exec('ALTER TABLE listings ADD COLUMN misses INTEGER NOT NULL DEFAULT 0');
+}
 if (hasColumn('searches', 'furniture')) {
   // Substituída por required_features (versão de um campo só, de 08/12/2026).
   db.exec(`UPDATE searches SET required_features = CASE furniture
