@@ -1,20 +1,31 @@
 import { db } from './db.js';
 import { providers } from './providers/index.js';
+import { geocodePending } from './geocode.js';
 
 // A paginação dos portais perde alguns itens a cada busca (uns 2% no VivaReal), e
 // itens diferentes a cada vez: um anúncio só saiu do ar depois de faltar estas
 // execuções seguidas.
 const MISSES_TO_REMOVE = 2;
 
+const NO_LOCATION = { zip_code: null, portal_lat: null, portal_lon: null, portal_exact: 0 };
+
 const running = new Set();
 const pending = new Map(); // searchId -> trigger de pedidos que chegaram durante uma execução
 
 const upsert = db.prepare(`
   INSERT INTO listings (search_id, source, external_id, title, url, image, price, condo_fee, iptu,
-                        area, bedrooms, bathrooms, parking, neighborhood, address, features)
+                        area, bedrooms, bathrooms, parking, neighborhood, address, features,
+                        zip_code, portal_lat, portal_lon, portal_exact)
   VALUES (:search_id, :source, :external_id, :title, :url, :image, :price, :condo_fee, :iptu,
-          :area, :bedrooms, :bathrooms, :parking, :neighborhood, :address, :features)
+          :area, :bedrooms, :bathrooms, :parking, :neighborhood, :address, :features,
+          :zip_code, :portal_lat, :portal_lon, :portal_exact)
   ON CONFLICT (search_id, source, external_id) DO UPDATE SET
+    -- Localização mudou no portal: resolve de novo (geocode.js). Os valores à direita são os antigos.
+    geo_precision = CASE WHEN zip_code IS excluded.zip_code AND portal_lat IS excluded.portal_lat
+                          AND portal_lon IS excluded.portal_lon AND portal_exact IS excluded.portal_exact
+                         THEN geo_precision END,
+    zip_code = excluded.zip_code, portal_lat = excluded.portal_lat, portal_lon = excluded.portal_lon,
+    portal_exact = excluded.portal_exact,
     title = excluded.title, url = excluded.url, image = excluded.image, price = excluded.price,
     condo_fee = excluded.condo_fee, iptu = excluded.iptu, area = excluded.area,
     bedrooms = excluded.bedrooms, bathrooms = excluded.bathrooms, parking = excluded.parking,
@@ -102,7 +113,7 @@ export async function runSearch(searchId, trigger = 'manual') {
         for (const item of items) {
           // Campos com "_" são auxiliares do provider e não vão para o banco.
           const row = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
-          upsert.run({ search_id: searchId, features: null, ...row });
+          upsert.run({ search_id: searchId, features: null, ...NO_LOCATION, ...row });
         }
         db.exec('COMMIT');
         found += items.length;
@@ -151,6 +162,7 @@ export async function runSearch(searchId, trigger = 'manual') {
     console.log(
       `[search ${searchId}] "${cfg.name}" (${trigger}): ${found} anúncios, ${newCount} novos, ${removed} saíram`
     );
+    geocodePending(); // em segundo plano: posiciona no mapa os anúncios novos ou que mudaram
     return { runId, status, found, new: newCount, removed, errors };
   } catch (err) {
     // Falha inesperada (ex.: configuração excluída no meio da execução).

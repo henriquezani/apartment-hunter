@@ -20,7 +20,11 @@ if (BASIC_AUTH_USER && BASIC_AUTH_PASS) {
   });
 }
 
-app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+app.use(express.static(path.join(ROOT, 'public')));
+// Mapa (aba 🗺️): Leaflet servido daqui, sem depender de CDN.
+app.use('/vendor/leaflet', express.static(path.join(ROOT, 'node_modules/leaflet/dist')));
+app.use('/vendor/markercluster', express.static(path.join(ROOT, 'node_modules/leaflet.markercluster/dist')));
 
 const FIELDS = ['name', 'city', 'state', 'min_price', 'max_price', 'business', 'property_type', 'min_bedrooms', 'enabled', 'use_total', 'required_features'];
 
@@ -144,6 +148,17 @@ const SORTS = {
   area_desc: 'l.area DESC',
 };
 
+// Posição no mapa: a mais precisa entre o anúncio e as cópias dele em outros portais
+// (ex.: o QuintoAndar tem o ponto exato de um imóvel que o VivaReal esconde).
+// Sem posição: [null, null, precisão] (none) ou NULL (ainda não resolvida).
+const bestLocation = (l) => `
+  COALESCE(
+    (SELECT json_array(d.lat, d.lon, d.geo_precision) FROM listings d
+     WHERE (d.id = ${l}.id OR d.duplicate_of = ${l}.id) AND d.lat IS NOT NULL
+     ORDER BY CASE d.geo_precision WHEN 'exact' THEN 0 WHEN 'street' THEN 1 ELSE 2 END, d.id = ${l}.id DESC
+     LIMIT 1),
+    CASE WHEN ${l}.geo_precision IS NOT NULL THEN json_array(NULL, NULL, ${l}.geo_precision) END)`;
+
 app.get('/api/searches/:id/listings', (req, res) => {
   const where = ['l.search_id = :id', matchesSearch('l', 's')];
   const { filter = 'active', sort = 'newest' } = req.query;
@@ -154,11 +169,15 @@ app.get('/api/searches/:id/listings', (req, res) => {
   if (filter === 'inactive') where.push('active = 0');
   const rows = db
     .prepare(
-      `SELECT l.*, ${featuresOf('l')} AS all_features FROM listings l JOIN searches s ON s.id = l.search_id
+      `SELECT l.*, ${featuresOf('l')} AS all_features, ${bestLocation('l')} AS geo
+       FROM listings l JOIN searches s ON s.id = l.search_id
        WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort] || SORTS.newest}`
     )
     .all({ id: Number(req.params.id) })
-    .map(({ features, all_features, ...l }) => ({ ...l, features: JSON.parse(all_features || '[]') }));
+    .map(({ features, all_features, geo, ...l }) => {
+      const [map_lat, map_lon, map_precision] = geo ? JSON.parse(geo) : [null, null, null];
+      return { ...l, features: JSON.parse(all_features || '[]'), map_lat, map_lon, map_precision };
+    });
   res.json(rows);
 });
 
@@ -187,6 +206,6 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 app.listen(PORT, () => {
   console.log(`apartment-hunter rodando em http://localhost:${PORT} (busca a cada ${INTERVAL_MINUTES} min)`);
-  runAll('startup');
+  runAll('startup'); // cada busca termina posicionando no mapa o que falta (geocode.js)
   setInterval(() => runAll('scheduled'), INTERVAL_MINUTES * 60 * 1000);
 });

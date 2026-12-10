@@ -116,10 +116,13 @@ async function loadListings() {
   const s = current();
   if (!s) return;
   const history = state.filter === 'history';
-  $('#listings').hidden = history;
+  const map = state.filter === 'map';
+  $('#listings').hidden = history || map;
   $('#runs').hidden = !history;
-  $('#sort').hidden = history;
+  $('#map-wrap').hidden = !map;
+  $('#sort').hidden = history || map;
   if (history) return loadRuns();
+  if (map) return loadMap(s);
   const rows = await api(`/searches/${s.id}/listings?filter=${state.filter}&sort=${state.sort}`);
   $('#listings').innerHTML = rows.length
     ? rows.map(card).join('')
@@ -159,6 +162,94 @@ function card(l) {
   </article>`;
 }
 
+// ---- mapa ----
+const PRECISION = {
+  exact: 'Localização exata informada pelo portal',
+  street: 'Rua do CEP; o ponto na rua é aproximado (o anunciante escondeu o número)',
+  approx: 'Região aproximada (~250 m): o portal esconde o endereço',
+};
+const APPROX_RADIUS_M = 250;
+const mapState = { map: null, cluster: null, area: null, fitFor: null, signature: null, openId: null, markers: new Map() };
+const totalOf = (l) => (l.price || 0) + (l.condo_fee || 0) + Math.round((l.iptu || 0) / 12);
+
+function initMap() {
+  const map = L.map('map', { zoomControl: true });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    // A página manda no-referrer (por causa das fotos do VivaReal), mas o OSM exige o Referer.
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  mapState.map = map;
+  mapState.cluster = L.markerClusterGroup({ maxClusterRadius: 40, spiderfyOnMaxZoom: true, showCoverageOnHover: false });
+  map.addLayer(mapState.cluster);
+  // Ao abrir um anúncio sem endereço exato, mostra a área em que ele pode estar.
+  map.on('popupopen', (e) => {
+    const l = e.popup._source?.listing;
+    if (!l) return;
+    mapState.openId = l.id;
+    if (l.map_precision === 'approx') {
+      mapState.area = L.circle([l.map_lat, l.map_lon], { radius: APPROX_RADIUS_M, className: 'approx-area' }).addTo(map);
+    }
+  });
+  map.on('popupclose', () => {
+    mapState.openId = null;
+    mapState.area?.remove();
+    mapState.area = null;
+  });
+  // Mesmos botões do card da lista (favoritar, ocultar, abrir).
+  $('#map').addEventListener('click', onCardClick);
+}
+
+function pinIcon(l, useTotal) {
+  const value = useTotal ? totalOf(l) : l.price;
+  const cls = ['pin', `pin-${l.map_precision}`, l.seen ? '' : 'pin-new', l.favorite ? 'pin-fav' : ''].join(' ');
+  return L.divIcon({ className: '', html: `<div class="${cls}">${l.favorite ? '★ ' : ''}${esc(brl(value))}</div>`, iconSize: null });
+}
+
+async function loadMap(s) {
+  if (!mapState.map) initMap();
+  mapState.map.invalidateSize(); // o mapa foi criado/ficou escondido: recalcula o tamanho
+  const rows = await api(`/searches/${s.id}/listings?filter=active&sort=newest`);
+  const placed = rows.filter((l) => l.map_lat != null);
+  const count = (p) => rows.filter((l) => l.map_precision === p).length;
+  const pending = rows.filter((l) => l.map_precision == null).length;
+  $('#map-legend').innerHTML = [
+    `<span class="pin pin-exact">exato</span> ${count('exact')}`,
+    `<span class="pin pin-street">rua do CEP</span> ${count('street')}`,
+    `<span class="pin pin-approx">aproximado</span> ${count('approx')}`,
+    count('none') ? `sem localização: ${count('none')}` : '',
+    pending ? `localizando ${pending}…` : '',
+    `<span class="pin pin-new">verde</span> = novo`,
+  ].filter(Boolean).join(' &nbsp;·&nbsp; ');
+
+  // A lista recarrega a cada 30 s: só redesenha se algo mudou, para não fechar o popup aberto.
+  const signature = JSON.stringify([s.id, s.use_total, placed.map((l) => [l.id, l.map_lat, l.map_lon, l.seen, l.favorite, l.price, l.condo_fee, l.iptu])]);
+  if (signature === mapState.signature) return;
+  mapState.signature = signature;
+
+  const reopen = mapState.openId;
+  mapState.map.closePopup();
+  mapState.cluster.clearLayers();
+  mapState.markers.clear();
+  for (const l of placed) {
+    const m = L.marker([l.map_lat, l.map_lon], { icon: pinIcon(l, s.use_total), title: l.title, riseOnHover: true });
+    m.listing = l;
+    m.bindPopup(
+      () => `${card(l)}<div class="geo-note">📍 ${esc(PRECISION[l.map_precision])}</div>`,
+      { minWidth: 280, maxWidth: 300, className: 'card-popup' }
+    );
+    mapState.cluster.addLayer(m);
+    mapState.markers.set(l.id, m);
+  }
+  if (mapState.fitFor !== s.id && placed.length) {
+    mapState.map.fitBounds(L.latLngBounds(placed.map((l) => [l.map_lat, l.map_lon])), { padding: [30, 30] });
+    mapState.fitFor = s.id;
+  }
+  const m = reopen && mapState.markers.get(reopen);
+  if (m) mapState.cluster.zoomToShowLayer(m, () => m.openPopup());
+}
+
 // ---- eventos ----
 $('#search-list').addEventListener('click', (e) => {
   const li = e.target.closest('li');
@@ -181,7 +272,7 @@ $('#sort').addEventListener('change', (e) => {
   loadListings();
 });
 
-$('#listings').addEventListener('click', async (e) => {
+async function onCardClick(e) {
   const cardEl = e.target.closest('.card');
   if (!cardEl) return;
   const id = cardEl.dataset.id;
@@ -195,7 +286,8 @@ $('#listings').addEventListener('click', async (e) => {
   const l = await api(`/listings/${id}`);
   await api(`/listings/${id}`, { method: 'PATCH', body: { [act]: !l[act] } });
   loadSearches();
-});
+}
+$('#listings').addEventListener('click', onCardClick);
 
 $('#btn-run').addEventListener('click', async (e) => {
   e.target.disabled = true;

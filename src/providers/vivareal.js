@@ -81,6 +81,21 @@ const AMENITY_FEATURES = {
 };
 const features = (amenities = []) => [...new Set(amenities.flatMap((a) => AMENITY_FEATURES[a] ?? []))];
 
+// Com o endereço liberado pelo anunciante vem o ponto exato (lat/lon). Senão o portal
+// manda um ponto embaralhado (approximateLat/Lon, raio de ~250 m), mas o CEP é o real.
+function location(a) {
+  const p = a.point || {};
+  const exact = !p.aproximated && p.lat != null && p.lon != null;
+  const lat = exact ? p.lat : p.approximateLat;
+  const lon = exact ? p.lon : p.approximateLon;
+  return {
+    zip_code: a.zipCode ? String(a.zipCode).replace(/\D/g, '') || null : null,
+    portal_lat: lat != null ? Number(lat) : null,
+    portal_lon: lon != null ? Number(lon) : null,
+    portal_exact: exact ? 1 : 0,
+  };
+}
+
 function toListing(item, business) {
   const l = item.listing;
   const pricing = (l.pricingInfos || []).find((p) => p.businessType === business) || {};
@@ -101,6 +116,7 @@ function toListing(item, business) {
     neighborhood: a.neighborhood || null,
     address: [a.street, a.streetNumber, a.neighborhood, a.city].filter(Boolean).join(', '),
     features: JSON.stringify(features(l.amenities)),
+    ...location(a),
     _unitTypes: l.unitTypes || [],
   };
 }

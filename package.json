@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "express": "^4.21.2",
-    "impit": "^0.14.10"
+    "impit": "^0.14.10",
+    "leaflet": "1.9",
+    "leaflet.markercluster": "1.5"
   }
 }

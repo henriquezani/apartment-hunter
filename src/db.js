@@ -138,6 +138,26 @@ if (!hasColumn('listings', 'misses')) {
   // Execuções seguidas em que o anúncio não veio da sua fonte (ver runner).
   db.exec('ALTER TABLE listings ADD COLUMN misses INTEGER NOT NULL DEFAULT 0');
 }
+if (!hasColumn('listings', 'geo_precision')) {
+  // Localização. portal_*: o que o portal informou (portal_exact = 0 quando ele
+  // embaralha o ponto de propósito). lat/lon/geo_precision: posição usada no mapa,
+  // resolvida por geocode.js; geo_precision NULL = ainda não resolvida.
+  db.exec(`
+    ALTER TABLE listings ADD COLUMN zip_code TEXT;
+    ALTER TABLE listings ADD COLUMN portal_lat REAL;
+    ALTER TABLE listings ADD COLUMN portal_lon REAL;
+    ALTER TABLE listings ADD COLUMN portal_exact INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE listings ADD COLUMN lat REAL;
+    ALTER TABLE listings ADD COLUMN lon REAL;
+    ALTER TABLE listings ADD COLUMN geo_precision TEXT; -- exact | street | approx | none
+  `);
+}
+// Respostas do ViaCEP e do Nominatim (inclusive as vazias), para não repetir consultas.
+db.exec(`CREATE TABLE IF NOT EXISTS geocache (
+  key        TEXT PRIMARY KEY,
+  value      TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
 if (hasColumn('searches', 'furniture')) {
   // Substituída por required_features (versão de um campo só, de 08/12/2026).
   db.exec(`UPDATE searches SET required_features = CASE furniture

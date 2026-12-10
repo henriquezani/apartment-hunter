@@ -12,6 +12,20 @@ Automatiza a procura de apartamentos. Você cria **configurações de busca** (c
 - A aba **🕑 Histórico** lista cada execução: quando rodou, origem (agendada, manual, criação, edição, início do servidor), duração, status (sucesso, parcial, erro), anúncios encontrados, novos e que saíram, e os filtros usados.
 - Dados ficam em SQLite (`data/apartments.db`, volume `apartment-data` no Docker). Colunas novas são criadas sozinhas ao subir uma versão nova.
 
+### Mapa
+
+A aba **🗺️ Mapa** mostra os anúncios ativos da configuração no mapa da cidade (OpenStreetMap, com Leaflet servido pelo próprio app). Cada pino traz o preço (ou o total, quando a configuração usa o total), fica verde quando é novo e abre o mesmo card da lista. Pinos próximos se agrupam até o zoom aproximar.
+
+A posição tem três níveis de precisão, indicados no pino e no card:
+
+| Nível | De onde vem | Pino |
+| --- | --- | --- |
+| **Exato** | Ponto informado pelo portal: QuintoAndar sempre, VivaReal quando o anunciante libera o endereço | Preenchido |
+| **Rua do CEP** | O VivaReal embaralha o ponto (raio de ~250 m) quando o endereço é escondido, mas o CEP é o real. O CEP dá a rua ([ViaCEP](https://viacep.com.br)), o [Nominatim](https://nominatim.org) dá o traçado dela, e o pino vai para o ponto da rua mais perto do ponto do portal. A rua é a certa; a posição nela é aproximada | Contorno |
+| **Aproximado** | Não deu para achar a rua: fica o ponto embaralhado do portal. Ao abrir o anúncio aparece o círculo de ~250 m | Contorno tracejado |
+
+Um anúncio repetido entre portais usa a posição mais precisa das cópias. A localização é resolvida em segundo plano depois de cada busca, no máximo 1 consulta por segundo ao Nominatim, e as respostas ficam guardadas na tabela `geocache`.
+
 ### Preço: aluguel ou total
 
 Por padrão a faixa de preço vale para o **aluguel**. Marcando **"Faixa de preço vale para o total"**, ela passa a valer para aluguel + condomínio + IPTU mensal (anúncio sem condomínio ou IPTU conta zero nesses campos). O card sempre mostra condomínio, IPTU mensal e o total.

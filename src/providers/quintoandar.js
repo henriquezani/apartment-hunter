@@ -17,7 +17,7 @@ const HEADERS = { 'Content-Type': 'application/json', Origin: SITE, Referer: `${
 const FIELDS = [
   'id', 'rent', 'salePrice', 'iptuPlusCondominium', 'condominium', 'iptu', 'area', 'bedrooms',
   'bathrooms', 'parkingSpaces', 'address', 'city', 'regionName', 'neighbourhood', 'type', 'coverImage',
-  'amenities', 'installations', 'isFurnished',
+  'amenities', 'installations', 'isFurnished', 'location',
 ];
 
 // amenities (do apartamento) e installations (do condomínio) do QuintoAndar ->
@@ -119,6 +119,10 @@ function toListing(hit, business) {
     neighborhood: s.neighbourhood || s.regionName || null,
     address: [s.address, s.neighbourhood, s.city].filter(Boolean).join(', '),
     features: JSON.stringify(features(s)),
+    // O QuintoAndar manda o ponto do imóvel (7 casas decimais), sem CEP.
+    portal_lat: s.location?.lat ?? null,
+    portal_lon: s.location?.lon ?? null,
+    portal_exact: s.location?.lat != null ? 1 : 0,
     _city: s.city,
     _type: s.type,
   };

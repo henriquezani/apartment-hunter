@@ -6,6 +6,9 @@
   <!-- O VivaReal bloqueia fotos (403) quando recebe Referer de outro site -->
   <meta name="referrer" content="no-referrer" />
   <title>Apartment Hunter</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css" />
+  <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.Default.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -43,6 +46,7 @@
           <button data-filter="favorites">★ Favoritos</button>
           <button data-filter="hidden">Ocultos</button>
           <button data-filter="inactive">Saíram do ar</button>
+          <button data-filter="map">🗺️ Mapa</button>
           <button data-filter="history">🕑 Histórico</button>
         </div>
         <select id="sort">
@@ -56,6 +60,10 @@
 
       <div id="listings" class="grid"></div>
       <div id="runs" hidden></div>
+      <div id="map-wrap" hidden>
+        <div id="map-legend" class="muted"></div>
+        <div id="map"></div>
+      </div>
     </section>
   </main>
 
@@ -96,6 +104,8 @@
     </form>
   </dialog>
 
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/markercluster/leaflet.markercluster.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
