@@ -6,8 +6,10 @@
 // digital TLS/HTTP2. O `impit` reproduz a assinatura de um Chrome real.
 import { Impit } from 'impit';
 import { fetchWithRetry } from './http.js';
+import { placeKey } from './place.js';
 
 const BASE_URL = 'https://glue-api.vivareal.com/v2/listings';
+const LOCATIONS_URL = 'https://glue-api.vivareal.com/v3/locations';
 const SITE = 'https://www.vivareal.com.br';
 const PAGE_SIZE = 30; // limite máximo aceito pela API
 const MAX_RESULTS = Number(process.env.VIVAREAL_MAX_RESULTS || 1000);
@@ -129,14 +131,42 @@ const monthlyTotal = (r) => (r.price || 0) + (r.condo_fee || 0) + Math.round((r.
 // mesmos. Buscar também ordenado por preço e juntar recupera quase todos.
 const SORTS = [null, 'pricingInfos.price ASC'];
 
+// A busca só acha a cidade com a grafia exata do portal, inclusive maiúsculas e acentos
+// ("Santa Bárbara D'Oeste"; com "d'Oeste" volta zero, sem erro). A consulta de
+// localidades aceita qualquer grafia e devolve a oficial.
+const places = new Map(); // chave cidade|estado -> { city, state }
+
+async function resolvePlace(cfg) {
+  const state = placeKey(cfg.state);
+  const key = `${placeKey(cfg.city)}|${state}`;
+  if (places.has(key)) return places.get(key);
+
+  const params = new URLSearchParams({ q: cfg.city, fields: 'city', portal: 'VIVAREAL', size: '20' });
+  const res = await fetchWithRetry(client, `${LOCATIONS_URL}?${params}`, { headers: HEADERS });
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 200);
+    throw new Error(`VivaReal respondeu HTTP ${res.status} ao procurar a cidade: ${body}`);
+  }
+  const data = await res.json();
+  const found = (data?.city?.result?.locations || [])
+    .map((l) => l.address)
+    .find((a) => placeKey(a.city) === placeKey(cfg.city) && [a.state, a.stateAcronym].some((s) => placeKey(s) === state));
+  // Melhor falhar do que devolver zero anúncios como se a busca tivesse dado certo.
+  if (!found) throw new Error(`cidade "${cfg.city}" (${cfg.state}) não encontrada no VivaReal`);
+  const place = { city: found.city, state: found.state };
+  places.set(key, place);
+  return place;
+}
+
 export async function search(cfg) {
+  const place = await resolvePlace(cfg);
   const byId = new Map();
   let truncated = false;
   for (const sort of SORTS) {
     for (let from = 0; from < MAX_RESULTS; from += PAGE_SIZE) {
       const params = new URLSearchParams({
-        addressCity: cfg.city,
-        addressState: cfg.state,
+        addressCity: place.city,
+        addressState: place.state,
         addressCountry: 'Brasil',
         business: cfg.business,
         listingType: 'USED',

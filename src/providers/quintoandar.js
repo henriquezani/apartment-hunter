@@ -6,6 +6,7 @@
 // Cidade, tipo e teto de aluguel vão para a API; o resto é filtrado aqui.
 import { Impit } from 'impit';
 import { fetchWithRetry } from './http.js';
+import { placeKey } from './place.js';
 
 const API_URL = 'https://apigw.prod.quintoandar.com.br/house-listing-search/v3/search/list';
 const SITE = 'https://www.quintoandar.com.br';
@@ -183,7 +184,7 @@ export async function search(cfg) {
     }
     const data = await res.json();
     // Slug desconhecido cai numa busca pelo estado inteiro: melhor falhar do que trazer lixo.
-    if (offset === 0 && data.location?.city && norm(data.location.city) !== norm(cfg.city)) {
+    if (offset === 0 && data.location?.city && placeKey(data.location.city) !== placeKey(cfg.city)) {
       throw new Error(`cidade "${cfg.city}" não encontrada (a API entendeu "${data.location.city}")`);
     }
     const hits = data?.hits?.hits || [];
@@ -200,7 +201,7 @@ export async function search(cfg) {
     if (seen.has(r.external_id)) return false; // a paginação às vezes repete itens
     seen.add(r.external_id);
     // A busca por cidade também traz vizinhas (ex.: Santa Bárbara d'Oeste em Americana).
-    if (norm(r._city) !== norm(cfg.city)) return false;
+    if (placeKey(r._city) !== placeKey(cfg.city)) return false;
     const types = HOUSE_TYPES[cfg.property_type] || [];
     if (types.length && !types.includes(r._type)) return false;
     if (cfg.min_bedrooms && (r.bedrooms ?? 0) < cfg.min_bedrooms) return false;

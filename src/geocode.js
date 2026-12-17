@@ -7,6 +7,7 @@
 //   none   – sem localização nenhuma.
 import { db } from './db.js';
 import { fetchWithRetry } from './providers/http.js';
+import { placeKey } from './providers/place.js';
 
 // Política do Nominatim: no máximo 1 requisição por segundo e um User-Agent próprio.
 const USER_AGENT = 'apartment-hunter/1.0 (self-hosted)';
@@ -97,7 +98,7 @@ async function resolve(l) {
   if (l.portal_exact && l.portal_lat != null) return { lat: l.portal_lat, lon: l.portal_lon, precision: 'exact' };
   if (l.zip_code) {
     const cep = await viaCep(l.zip_code);
-    if (cep && norm(cep.city) === norm(l.city)) {
+    if (cep && placeKey(cep.city) === placeKey(l.city)) {
       const lines = await streetLines(cep.street, cep.city, l.state);
       if (lines && l.portal_lat != null) {
         const p = nearestOnLines(lines, l.portal_lat, l.portal_lon);
