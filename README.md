@@ -30,6 +30,10 @@ Um anúncio repetido entre portais usa a posição mais precisa das cópias. A l
 
 Por padrão a faixa de preço vale para o **aluguel**. Marcando **"Faixa de preço vale para o total"**, ela passa a valer para aluguel + condomínio + IPTU mensal (anúncio sem condomínio ou IPTU conta zero nesses campos). O card sempre mostra condomínio, IPTU mensal e o total.
 
+### Estado e cidade
+
+O formulário lista os estados e, ao escolher um, os municípios dele. A lista fica em `public/cities.json`, gerada a partir da [API de localidades do IBGE](https://servicodados.ibge.gov.br/api/docs/localidades) (`/api/v1/localidades/municipios`).
+
 ### Características
 
 O formulário tem caixas de seleção agrupadas em **Móveis e eletros** (armários na cozinha, no quarto/closet, no banheiro, mobiliado, eletrodomésticos), **Apartamento** (ar-condicionado, varanda, varanda gourmet, cozinha americana, área de serviço, aceita pets) e **Condomínio** (piscina, academia, elevador, churrasqueira, espaço gourmet, salão de festas, playground, quadra, lavanderia, portaria 24h).

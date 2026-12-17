@@ -151,8 +151,9 @@ async function resolvePlace(cfg) {
   const found = (data?.city?.result?.locations || [])
     .map((l) => l.address)
     .find((a) => placeKey(a.city) === placeKey(cfg.city) && [a.state, a.stateAcronym].some((s) => placeKey(s) === state));
-  // Melhor falhar do que devolver zero anúncios como se a busca tivesse dado certo.
-  if (!found) throw new Error(`cidade "${cfg.city}" (${cfg.state}) não encontrada no VivaReal`);
+  // Cidades pequenas podem faltar na consulta e mesmo assim ter anúncios (ex.: Estrela
+  // D'Oeste): tenta o nome da configuração, com o D' maiúsculo que o portal usa.
+  if (!found) return { city: cfg.city.replace(/(?<=\s)d['’](?=\p{L})/gu, "D'"), state: cfg.state, guessed: true };
   const place = { city: found.city, state: found.state };
   places.set(key, place);
   return place;
@@ -199,6 +200,12 @@ export async function search(cfg) {
       if (from + PAGE_SIZE >= MAX_RESULTS) truncated = true;
       await sleep(800); // não martelar a API
     }
+  }
+
+  // Nome não confirmado e nada encontrado: melhor avisar do que devolver zero anúncios
+  // como se a busca tivesse dado certo.
+  if (place.guessed && !byId.size) {
+    throw new Error(`cidade "${cfg.city}" (${cfg.state}) não encontrada no VivaReal ou sem anúncios nessa faixa`);
   }
 
   const results = [...byId.values()];

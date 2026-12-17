@@ -323,14 +323,39 @@ $('#btn-delete').addEventListener('click', async () => {
 
 // ---- formulário ----
 const form = $('#search-form');
+
+// Estados e municípios do IBGE (public/cities.json), carregados no início.
+const DEFAULT_STATE = 'São Paulo';
+let places = [];
+// Compara nomes sem depender de maiúsculas, acentos e pontuação (igual a src/providers/place.js).
+const placeKey = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const options = (names) => names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+
+// Configurações antigas têm cidade e estado digitados à mão: acha o nome oficial e, se
+// não existir na lista, mantém o que estava salvo como opção para não trocar sozinho.
+function fillPlaces(stateName, cityName) {
+  const st = places.find((p) => [p.name, p.uf].some((n) => placeKey(n) === placeKey(stateName)));
+  const stateEl = form.elements.state;
+  stateEl.innerHTML = options([...(st ? [] : [stateName]), ...places.map((p) => p.name)]);
+  stateEl.value = st?.name ?? stateName;
+
+  const cities = st?.cities ?? [];
+  const city = cityName && (cities.find((c) => placeKey(c) === placeKey(cityName)) ?? cityName);
+  form.elements.city.innerHTML =
+    '<option value="">Selecione a cidade</option>' + options([...(city && !cities.includes(city) ? [city] : []), ...cities]);
+  form.elements.city.value = city || '';
+}
+form.elements.state.addEventListener('change', (e) => fillPlaces(e.target.value));
+
 function openForm(s) {
   state.editing = s?.id ?? null;
   $('#dlg-title').textContent = s ? 'Editar configuração' : 'Nova configuração';
   form.reset();
+  fillPlaces(s?.state ?? DEFAULT_STATE, s?.city);
   for (const cb of document.querySelectorAll('#feature-checks input')) cb.checked = !!s?.required_features.includes(cb.value);
   if (s) {
     for (const el of form.elements) {
-      if (!el.name || s[el.name] == null) continue;
+      if (!el.name || s[el.name] == null || el.name === 'state' || el.name === 'city') continue;
       if (el.type === 'checkbox') el.checked = !!s[el.name];
       else el.value = s[el.name];
     }
@@ -371,10 +396,12 @@ function renderFeatureChecks() {
     .join('');
 }
 
-api('/features')
-  .then((c) => Object.assign(catalog, c))
-  .catch(console.error)
-  .finally(() => {
+Promise.allSettled([
+  api('/features').then((c) => Object.assign(catalog, c)),
+  fetch('cities.json').then((r) => r.json()).then((p) => (places = p)),
+])
+  .then((results) => {
+    for (const r of results) if (r.status === 'rejected') console.error(r.reason);
     renderFeatureChecks();
     loadSearches();
     setInterval(loadSearches, 30_000);

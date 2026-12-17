@@ -116,6 +116,7 @@ dialog h3 { margin-top: 0; }
 dialog label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
 dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 12px; flex: 1; }
 dialog .row { display: flex; gap: 12px; }
+dialog .row label { min-width: 0; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 8px 0 0; }
 
 @media (max-width: 760px) {
